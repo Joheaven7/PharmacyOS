@@ -62,6 +62,7 @@ export const DataImportCenter: React.FC = () => {
     batchesCreated: number;
     movementsCreated: number;
   } | null>(null);
+  const [importMessage, setImportMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleDownloadSampleCSV = () => {
     const blob = new Blob([SAMPLE_CSV], { type: 'text/csv' });
@@ -93,6 +94,7 @@ export const DataImportCenter: React.FC = () => {
     setIsProcessing(true);
     setImportCompleted(false);
     setExecutionResult(null);
+    setImportMessage(null);
 
     try {
       const res = await fetch('/api/import/preview', {
@@ -106,8 +108,11 @@ export const DataImportCenter: React.FC = () => {
 
       setSummary(json.data.summary);
       setPreviewRows(json.data.previewRows);
-    } catch (err: any) {
-      alert(err.message || 'Failed to parse CSV data');
+    } catch (err: unknown) {
+      setImportMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to parse CSV data',
+      });
     } finally {
       setIsProcessing(false);
     }
@@ -117,6 +122,7 @@ export const DataImportCenter: React.FC = () => {
     if (!summary || !summary.canImport) return;
 
     setIsProcessing(true);
+    setImportMessage(null);
     try {
       const rowsToImport = previewRows.map((r) => r.data);
 
@@ -131,8 +137,12 @@ export const DataImportCenter: React.FC = () => {
 
       setExecutionResult(json.data);
       setImportCompleted(true);
-    } catch (err: any) {
-      alert(err.message || 'Failed to execute data import');
+      setImportMessage({ type: 'success', text: 'The CSV data import completed successfully.' });
+    } catch (err: unknown) {
+      setImportMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to execute data import',
+      });
     } finally {
       setIsProcessing(false);
     }
@@ -140,35 +150,47 @@ export const DataImportCenter: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {importMessage && (
+        <div
+          role={importMessage.type === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`rounded-xl border px-4 py-3 text-sm ${
+            importMessage.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              : 'border-rose-200 bg-rose-50 text-rose-700'
+          }`}
+        >
+          {importMessage.text}
+        </div>
+      )}
       {/* Top Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-900 via-brand-950/40 to-slate-900 p-6 lg:p-8 border border-brand-500/20 shadow-glow">
+      <div className="relative overflow-hidden rounded-3xl bg-hero-gradient p-6 lg:p-8 text-white shadow-glow">
+        <div className="absolute -right-8 -top-8 w-56 h-56 rounded-full bg-white/10 pointer-events-none" />
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="success" className="bg-emerald-950/80 text-emerald-400 border-emerald-700">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/20 text-white text-xs font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Bulk CSV Migration Engine
-              </Badge>
-              <Badge variant="outline" className="text-slate-400 border-slate-700">
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-white/80 text-xs font-semibold">
                 Part 12 — Production Onboarding
-              </Badge>
+              </span>
             </div>
             <h1 className="text-2xl lg:text-3xl font-extrabold tracking-tight text-white">
-              Pharmacy Product & Inventory Data Import
+              Pharmacy Product &amp; Inventory Data Import
             </h1>
-            <p className="text-sm text-slate-400 max-w-2xl">
+            <p className="text-sm text-white/75 max-w-2xl">
               Bulk import existing medicine catalogs, barcodes, initial batches, and cost prices into PharmacyOS with atomic transaction rollback.
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <Button
-              variant="outline"
-              size="md"
+          <div className="flex items-center gap-3 shrink-0">
+            <button
               onClick={handleDownloadSampleCSV}
-              className="text-slate-200 border-slate-700 hover:bg-slate-800"
+              className="flex items-center gap-2 px-4 py-2.5 bg-white text-brand-700 font-semibold text-sm rounded-2xl shadow hover:bg-brand-50 transition-all"
             >
-              <Download className="w-4 h-4 mr-1.5 text-brand-400" /> Download CSV Template
-            </Button>
+              <Download className="w-4 h-4" /> Download CSV Template
+            </button>
           </div>
         </div>
       </div>
@@ -186,12 +208,12 @@ export const DataImportCenter: React.FC = () => {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4 p-4 bg-slate-900/90 rounded-2xl border border-dashed border-slate-700 hover:border-brand-500 transition-colors">
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4 p-4 bg-[#f0f8ff] rounded-2xl border border-dashed border-brand-200 hover:border-brand-400 transition-colors">
             <div className="flex items-center gap-3">
               <FileSpreadsheet className="w-8 h-8 text-brand-400" />
               <div>
-                <h4 className="text-xs font-bold text-slate-200">Upload CSV File</h4>
-                <p className="text-[11px] text-slate-400">Supports standard UTF-8 CSV exports from Excel, legacy POS, or ERP</p>
+                <h4 className="text-xs font-bold text-[#1a1f36]">Upload CSV File</h4>
+                <p className="text-[11px] text-[#64748b]">Supports standard UTF-8 CSV exports from Excel, legacy POS, or ERP</p>
               </div>
             </div>
 
@@ -204,13 +226,13 @@ export const DataImportCenter: React.FC = () => {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">Raw CSV String Content Editor:</label>
+            <label className="text-xs font-semibold text-[#64748b]">Raw CSV String Content Editor:</label>
             <textarea
               rows={6}
               value={csvInput}
               onChange={(e) => setCsvInput(e.target.value)}
               placeholder="Paste your CSV content here..."
-              className="w-full p-3 bg-slate-950 border border-slate-800 rounded-2xl font-mono text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-brand-500"
+              className="w-full p-3 bg-[#f8faff] border border-[#e2e8f0] rounded-2xl font-mono text-xs text-[#1a1f36] focus:outline-none focus:ring-2 focus:ring-brand-300 focus:border-brand-400 transition-all"
             />
           </div>
 
@@ -247,24 +269,21 @@ export const DataImportCenter: React.FC = () => {
           <CardContent className="space-y-6">
             {/* KPI Summary Grid */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="p-3 bg-slate-900/90 rounded-2xl border border-slate-800">
-                <span className="text-[10px] uppercase font-semibold text-slate-400">Total Rows</span>
-                <div className="text-xl font-bold font-mono text-slate-100">{summary.totalRows}</div>
+              <div className="p-4 bg-white rounded-2xl border border-[#e2e8f0] shadow-card">
+                <span className="text-[10px] uppercase font-semibold text-[#94a3b8]">Total Rows</span>
+                <div className="text-xl font-bold font-mono text-[#1a1f36] mt-1">{summary.totalRows}</div>
               </div>
-
-              <div className="p-3 bg-slate-900/90 rounded-2xl border border-slate-800">
-                <span className="text-[10px] uppercase font-semibold text-emerald-400">Valid Rows</span>
-                <div className="text-xl font-bold font-mono text-emerald-400">{summary.validCount}</div>
+              <div className="p-4 bg-white rounded-2xl border border-[#e2e8f0] shadow-card">
+                <span className="text-[10px] uppercase font-semibold text-emerald-500">Valid Rows</span>
+                <div className="text-xl font-bold font-mono text-emerald-600 mt-1">{summary.validCount}</div>
               </div>
-
-              <div className="p-3 bg-slate-900/90 rounded-2xl border border-slate-800">
-                <span className="text-[10px] uppercase font-semibold text-amber-400">Warnings</span>
-                <div className="text-xl font-bold font-mono text-amber-400">{summary.warningCount}</div>
+              <div className="p-4 bg-white rounded-2xl border border-[#e2e8f0] shadow-card">
+                <span className="text-[10px] uppercase font-semibold text-amber-500">Warnings</span>
+                <div className="text-xl font-bold font-mono text-amber-600 mt-1">{summary.warningCount}</div>
               </div>
-
-              <div className="p-3 bg-slate-900/90 rounded-2xl border border-slate-800">
-                <span className="text-[10px] uppercase font-semibold text-rose-400">Invalid Errors</span>
-                <div className="text-xl font-bold font-mono text-rose-400">{summary.invalidCount}</div>
+              <div className="p-4 bg-white rounded-2xl border border-[#e2e8f0] shadow-card">
+                <span className="text-[10px] uppercase font-semibold text-rose-500">Invalid Errors</span>
+                <div className="text-xl font-bold font-mono text-rose-600 mt-1">{summary.invalidCount}</div>
               </div>
             </div>
 

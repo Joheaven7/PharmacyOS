@@ -5,6 +5,12 @@ import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Pagination } from '@/components/ui/Pagination';
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Dialog } from '@/components/ui/Dialog';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import {
   Pill,
@@ -50,6 +56,10 @@ export default function MedicinesPage() {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, totalPages: 1 });
+  const [archiveTarget, setArchiveTarget] = useState<Medicine | null>(null);
+  const [isArchiving, setIsArchiving] = useState(false);
 
   // Modal States
   const [showAddModal, setShowAddModal] = useState(false);
@@ -73,23 +83,35 @@ export default function MedicinesPage() {
   const [catName, setCatName] = useState('');
   const [catDesc, setCatDesc] = useState('');
 
+  useEffect(() => {
+    const initialSearch = new URLSearchParams(window.location.search).get('search');
+    if (initialSearch) setSearch(initialSearch);
+  }, []);
+
   const fetchMedicines = useCallback(async () => {
     setIsLoading(true);
     try {
       const params = new URLSearchParams();
       if (search) params.set('search', search);
       if (selectedCategory) params.set('categoryId', selectedCategory);
+      params.set('page', String(page));
+      params.set('limit', '20');
 
       const res = await fetch(`/api/medicines?${params.toString()}`);
       if (res.ok) {
         const json = await res.json();
         setMedicines(json.data.medicines);
+        if (json.data.pagination) setPagination(json.data.pagination);
       }
     } catch {
       setMessage({ type: 'error', text: 'Failed to load medicines catalog.' });
     } finally {
       setIsLoading(false);
     }
+  }, [search, selectedCategory, page]);
+
+  useEffect(() => {
+    setPage(1);
   }, [search, selectedCategory]);
 
   const fetchCategories = async () => {
@@ -225,48 +247,43 @@ export default function MedicinesPage() {
   };
 
   const handleArchive = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to archive '${name}'?`)) return;
-
+    setIsArchiving(true);
     try {
       const res = await fetch(`/api/medicines/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setMessage({ type: 'success', text: `Medicine '${name}' archived.` });
+        setArchiveTarget(null);
         fetchMedicines();
+      } else {
+        const data = await res.json();
+        setMessage({ type: 'error', text: data.message || 'Failed to archive medicine.' });
       }
     } catch {
       setMessage({ type: 'error', text: 'Failed to archive medicine.' });
+    } finally {
+      setIsArchiving(false);
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Header & Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">Master Medicine Catalog</h1>
-            <Badge variant="info">
-              <QrCode className="w-3.5 h-3.5 mr-1" /> USB Scanner Enabled
-            </Badge>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Product specification catalog (Name, Strength, Dosage Form, Package Barcode, SKU).
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {hasPermission('products.create') && (
+      <PageHeader
+        eyebrow="Catalog"
+        title="Medicine Catalog"
+        description="Search and maintain products, barcodes, SKUs, categories, and dosage details."
+        actions={
+          hasPermission('products.create') ? (
             <>
-              <Button variant="secondary" size="md" onClick={() => setShowCategoryModal(true)}>
-                <Tag className="w-4 h-4 mr-2" /> Add Category
+              <Button variant="outline" size="md" onClick={() => setShowCategoryModal(true)}>
+                <Tag className="h-4 w-4" /> Add Category
               </Button>
               <Button variant="primary" size="md" onClick={() => openAddModal()}>
-                <Plus className="w-4 h-4 mr-2" /> Add Medicine
+                <Plus className="h-4 w-4" /> Add Medicine
               </Button>
             </>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       {message && (
         <div
@@ -311,15 +328,14 @@ export default function MedicinesPage() {
       {/* Medicines Table Card */}
       <Card hoverEffect={false} className="p-0 overflow-hidden">
         {isLoading ? (
-          <div className="p-8 text-center text-slate-400 text-xs">Loading Catalog...</div>
+          <LoadingSkeleton rows={6} />
         ) : medicines.length === 0 ? (
-          <div className="p-12 text-center space-y-3">
-            <Boxes className="w-10 h-10 text-slate-600 mx-auto" />
-            <div className="text-sm font-medium text-slate-300">No medicines found</div>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              Add your first medicine to the catalog or scan a USB barcode to quickly create a product entry.
-            </p>
-          </div>
+          <EmptyState
+            title="No medicines found"
+            description={search || selectedCategory
+              ? 'No products match the current search and category filters.'
+              : 'Add your first medicine or scan a barcode to create a product entry.'}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-300">
@@ -394,7 +410,8 @@ export default function MedicinesPage() {
                         )}
                         {hasPermission('products.archive') && med.active && (
                           <button
-                            onClick={() => handleArchive(med.id, med.name)}
+                            onClick={() => setArchiveTarget(med)}
+                            aria-label={`Archive ${med.name}`}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800"
                             title="Archive Product"
                           >
@@ -409,21 +426,25 @@ export default function MedicinesPage() {
             </table>
           </div>
         )}
+        <Pagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          limit={pagination.limit}
+          onPageChange={setPage}
+          disabled={isLoading}
+        />
       </Card>
 
       {/* Add / Edit Medicine Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-100">
-                {editingMedicine ? 'Edit Medicine' : 'Add New Medicine to Catalog'}
-              </h3>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title={editingMedicine ? 'Edit Medicine' : 'Add Medicine'}
+          description="Maintain the product catalog entry and package identifiers."
+          onClose={() => setShowAddModal(false)}
+          size="lg"
+        >
             <form onSubmit={handleSaveMedicine} className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-300">Medicine Name *</label>
@@ -561,21 +582,18 @@ export default function MedicinesPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Add Category Modal */}
       {showCategoryModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-100">Add Medicine Category</h3>
-              <button onClick={() => setShowCategoryModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title="Add Medicine Category"
+          description="Create a category for organizing catalog products."
+          onClose={() => setShowCategoryModal(false)}
+          size="sm"
+        >
             <form onSubmit={handleSaveCategory} className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-300">Category Name *</label>
@@ -609,9 +627,23 @@ export default function MedicinesPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
+
+      <ConfirmDialog
+        open={Boolean(archiveTarget)}
+        title="Archive medicine"
+        description={archiveTarget
+          ? `Archive '${archiveTarget.name}'? It will no longer appear in the active catalog. Existing sales and stock records remain unchanged.`
+          : ''}
+        confirmLabel="Archive Medicine"
+        destructive
+        isConfirming={isArchiving}
+        onCancel={() => setArchiveTarget(null)}
+        onConfirm={() => {
+          if (archiveTarget) handleArchive(archiveTarget.id, archiveTarget.name);
+        }}
+      />
     </div>
   );
 }

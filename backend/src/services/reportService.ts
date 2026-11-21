@@ -1,7 +1,6 @@
-import { PrismaClient, PaymentMethod, StockMovementType } from '@prisma/client';
+import { PaymentMethod, StockMovementType } from '@prisma/client';
 import { DEFAULT_ORGANIZATION_SETTINGS } from './organizationService';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 export interface SalesReportQuery {
   startDate?: string;
@@ -70,12 +69,16 @@ export class ReportService {
     };
 
     const formattedSales = sales.map((sale) => {
-      totalSubtotal += sale.subtotal;
-      totalDiscount += sale.discount;
-      totalRevenue += sale.total;
+      const saleSubtotal = Number(sale.subtotal);
+      const saleDiscount = Number(sale.discount);
+      const saleTotal = Number(sale.total);
+
+      totalSubtotal += saleSubtotal;
+      totalDiscount += saleDiscount;
+      totalRevenue += saleTotal;
 
       if (sale.paymentMethod in paymentBreakdown) {
-        paymentBreakdown[sale.paymentMethod as keyof typeof paymentBreakdown] += sale.total;
+        paymentBreakdown[sale.paymentMethod as keyof typeof paymentBreakdown] += saleTotal;
       }
 
       let saleCOGS = 0;
@@ -84,7 +87,7 @@ export class ReportService {
       sale.items.forEach((item) => {
         saleItemsCount += item.quantity;
         totalItemsSold += item.quantity;
-        const purchaseCost = item.batch?.purchasePrice || 0;
+        const purchaseCost = item.batch ? Number(item.batch.purchasePrice) : 0;
         saleCOGS += item.quantity * purchaseCost;
       });
 
@@ -96,11 +99,11 @@ export class ReportService {
         createdAt: sale.createdAt,
         cashierName: sale.cashier.fullName,
         paymentMethod: sale.paymentMethod,
-        subtotal: sale.subtotal,
-        discount: sale.discount,
-        total: sale.total,
+        subtotal: saleSubtotal,
+        discount: saleDiscount,
+        total: saleTotal,
         cogs: saleCOGS,
-        grossProfit: sale.total - saleCOGS,
+        grossProfit: saleTotal - saleCOGS,
         itemsCount: saleItemsCount,
       };
     });
@@ -216,8 +219,10 @@ export class ReportService {
           totalBatches += 1;
           totalStockUnits += b.quantity;
 
-          const costVal = b.quantity * b.purchasePrice;
-          const retailVal = b.quantity * b.sellingPrice;
+          const pPrice = Number(b.purchasePrice);
+          const sPrice = Number(b.sellingPrice);
+          const costVal = b.quantity * pPrice;
+          const retailVal = b.quantity * sPrice;
 
           totalCostValuation += costVal;
           totalRetailValuation += retailVal;
@@ -235,8 +240,8 @@ export class ReportService {
               expiryDate: b.expiryDate,
               daysRemaining,
               quantity: b.quantity,
-              purchasePrice: b.purchasePrice,
-              sellingPrice: b.sellingPrice,
+              purchasePrice: pPrice,
+              sellingPrice: sPrice,
               isExpired,
             });
           }
@@ -252,8 +257,8 @@ export class ReportService {
             batchNumber: b.batchNumber,
             expiryDate: b.expiryDate,
             quantity: b.quantity,
-            purchasePrice: b.purchasePrice,
-            sellingPrice: b.sellingPrice,
+            purchasePrice: pPrice,
+            sellingPrice: sPrice,
             costValuation: costVal,
             retailValuation: retailVal,
             status: isExpired ? 'EXPIRED' : 'ACTIVE',

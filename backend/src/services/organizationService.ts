@@ -1,9 +1,8 @@
-import { PrismaClient, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
 import { UpdateOrganizationInput } from '../validators/organizationValidators';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 export const DEFAULT_ORGANIZATION_SETTINGS = {
   lowStockThreshold: 10,
@@ -87,7 +86,7 @@ export class OrganizationService {
         action: 'UPDATE_ORGANIZATION_PROFILE',
         entity: 'Organization',
         entityId: organizationId,
-        metadata: { changes: input },
+        metadata: { changes: input } as any,
       },
     });
 

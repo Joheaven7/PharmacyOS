@@ -1,10 +1,10 @@
-import { PrismaClient, PaymentMethod } from '@prisma/client';
+import { PaymentMethod, Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
 import { AppError } from '../middleware/errorHandler';
 import { InventoryService } from './inventoryService';
 import { CompleteSaleInput } from '../validators/salesValidators';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 export class SaleService {
   private static async generateSaleNumber(organizationId: string): Promise<string> {
@@ -32,6 +32,7 @@ export class SaleService {
   }
 
   static async completeSale(organizationId: string, cashierId: string, input: CompleteSaleInput) {
+    const saleId = randomUUID();
     const saleNumber = await this.generateSaleNumber(organizationId);
 
     // Atomic database transaction executing FEFO deductions, SaleItems, and Sale record creation
@@ -46,7 +47,7 @@ export class SaleService {
       }[] = [];
 
       for (const item of input.items) {
-        // Execute FEFO stock deduction in transaction
+        // Execute FEFO stock deduction in transaction with immutable saleId
         const allocations = await InventoryService.deductStockFEFOInTransaction(
           tx,
           organizationId,
@@ -54,7 +55,7 @@ export class SaleService {
           item.medicineId,
           item.quantity,
           'SALE',
-          undefined, // referenceId set after sale creation
+          saleId, // DIRECT REFERENCE: Immutable link established upon creation (TD-06)
           `POS Sale ${saleNumber}`
         );
 
@@ -75,9 +76,10 @@ export class SaleService {
       const discount = input.discount || 0;
       const total = Math.max(0, subtotalSum - discount);
 
-      // Create Sale Header
+      // Create Sale Header with pre-generated UUID
       const sale = await tx.sale.create({
         data: {
+          id: saleId,
           organizationId,
           saleNumber,
           cashierId,
@@ -113,18 +115,6 @@ export class SaleService {
         createdSaleItems.push(itemCreated);
       }
 
-      // Update StockMovement referenceId to sale.id
-      await tx.stockMovement.updateMany({
-        where: {
-          organizationId,
-          referenceType: 'SALE',
-          reason: `POS Sale ${saleNumber}`,
-        },
-        data: {
-          referenceId: sale.id,
-        },
-      });
-
       // Record Audit Log
       await tx.auditLog.create({
         data: {
@@ -153,9 +143,70 @@ export class SaleService {
     return saleResult;
   }
 
-  static async listSales(organizationId: string) {
-    return prisma.sale.findMany({
-      where: { organizationId },
+  static async listSales(
+    organizationId: string,
+    options?: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      paymentMethod?: string;
+      startDate?: string;
+      endDate?: string;
+    }
+  ) {
+    const where: Prisma.SaleWhereInput = { organizationId };
+
+    if (options?.search?.trim()) {
+      const search = options.search.trim();
+      where.OR = [
+        { saleNumber: { contains: search, mode: 'insensitive' } },
+        { cashier: { OR: [
+          { fullName: { contains: search, mode: 'insensitive' } },
+          { username: { contains: search, mode: 'insensitive' } },
+        ] } },
+      ];
+    }
+
+    if (options?.paymentMethod && ['CASH', 'CARD', 'DIGITAL'].includes(options.paymentMethod.toUpperCase())) {
+      where.paymentMethod = options.paymentMethod.toUpperCase() as PaymentMethod;
+    }
+
+    if (options?.startDate || options?.endDate) {
+      const createdAt: Prisma.DateTimeFilter = {};
+      if (options.startDate) {
+        const start = new Date(`${options.startDate}T00:00:00.000Z`);
+        if (!Number.isNaN(start.getTime())) createdAt.gte = start;
+      }
+      if (options.endDate) {
+        const end = new Date(`${options.endDate}T23:59:59.999Z`);
+        if (!Number.isNaN(end.getTime())) createdAt.lte = end;
+      }
+      if (createdAt.gte || createdAt.lte) where.createdAt = createdAt;
+    }
+
+    if (!options) {
+      return prisma.sale.findMany({
+        where,
+        include: {
+          cashier: { select: { id: true, fullName: true, username: true } },
+          items: {
+            include: {
+              medicine: { select: { id: true, name: true, barcode: true } },
+              batch: { select: { id: true, batchNumber: true, expiryDate: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+    }
+
+    const page = Math.max(1, options.page || 1);
+    const limit = Math.min(100, Math.max(1, options.limit || 20));
+    const [sales, total, aggregate] = await prisma.$transaction([
+      prisma.sale.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
       include: {
         cashier: { select: { id: true, fullName: true, username: true } },
         items: {
@@ -166,7 +217,28 @@ export class SaleService {
         },
       },
       orderBy: { createdAt: 'desc' },
-    });
+      }),
+      prisma.sale.count({ where }),
+      prisma.sale.aggregate({
+        where,
+        _sum: { total: true },
+        _count: { _all: true },
+      }),
+    ]);
+
+    return {
+      sales,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+      summary: {
+        totalRevenue: aggregate._sum.total ? Number(aggregate._sum.total) : 0,
+        totalSales: aggregate._count._all,
+      },
+    };
   }
 
   static async getSaleById(organizationId: string, id: string) {

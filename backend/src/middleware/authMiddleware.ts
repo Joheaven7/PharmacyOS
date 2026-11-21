@@ -1,39 +1,78 @@
 import { Request, Response, NextFunction } from 'express';
 import { JWTUtil } from '../utils/jwt';
 import { AppError } from './errorHandler';
+import { prisma } from '../lib/prisma';
 
 export const COOKIE_NAME = 'pharmacyos_session';
 
-export const requireAuth = (req: Request, _res: Response, next: NextFunction): void => {
-  let token = req.cookies?.[COOKIE_NAME];
+export interface AuthenticatedUser {
+  id: string;
+  userId: string;
+  organizationId: string;
+  email: string;
+  fullName: string;
+  roles: string[];
+  permissions: string[];
+}
 
-  if (!token && req.headers.authorization?.startsWith('Bearer ')) {
-    token = req.headers.authorization.split(' ')[1];
+export interface AuthenticatedRequest extends Request {
+  user?: AuthenticatedUser;
+}
+
+export const requireAuth = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  try {
+    let token = req.cookies?.[COOKIE_NAME];
+
+    if (!token && req.headers.authorization?.startsWith('Bearer ')) {
+      token = req.headers.authorization.split(' ')[1];
+    }
+
+    if (!token) {
+      return next(new AppError('Authentication required. Please log in.', 401));
+    }
+
+    const payload = JWTUtil.verifyToken(token);
+    if (!payload) {
+      return next(new AppError('Invalid or expired authentication session.', 401));
+    }
+
+    // Server-side session verification and revocation check (TD-04)
+    const session = await prisma.session.findUnique({
+      where: { token },
+      include: {
+        user: { select: { status: true } },
+      },
+    });
+
+    if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+      return next(new AppError('Session has been revoked or expired. Please log in again.', 401));
+    }
+
+    if (session.user.status !== 'ACTIVE') {
+      return next(new AppError('Account is inactive or suspended. Access denied.', 403));
+    }
+
+    const authUser: AuthenticatedUser = {
+      id: payload.userId,
+      userId: payload.userId,
+      organizationId: payload.organizationId,
+      email: payload.email,
+      fullName: payload.fullName,
+      roles: payload.roles || [],
+      permissions: payload.permissions || [],
+    };
+
+    req.context.userId = payload.userId;
+    req.context.organizationId = payload.organizationId;
+    req.context.roles = payload.roles || [];
+    req.context.permissions = payload.permissions || [];
+    req.context.user = authUser;
+    (req as any).user = authUser;
+
+    next();
+  } catch (error) {
+    next(error);
   }
-
-  if (!token) {
-    return next(new AppError('Authentication required. Please log in.', 401));
-  }
-
-  const payload = JWTUtil.verifyToken(token);
-  if (!payload) {
-    return next(new AppError('Invalid or expired authentication session.', 401));
-  }
-
-  req.context.userId = payload.userId;
-  req.context.organizationId = payload.organizationId;
-  req.context.roles = payload.roles || [];
-  req.context.permissions = payload.permissions || [];
-  req.context.user = {
-    id: payload.userId,
-    organizationId: payload.organizationId,
-    email: payload.email,
-    fullName: payload.fullName,
-    roles: payload.roles || [],
-    permissions: payload.permissions || [],
-  };
-
-  next();
 };
 
 export const requireRole = (...allowedRoles: string[]) => {

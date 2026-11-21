@@ -1,8 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
 
 export interface CSVRowInput {
   name: string;
@@ -44,14 +42,36 @@ export class ImportService {
       throw new AppError('CSV file must contain a header row and at least one data row.', 400);
     }
 
-    const header = lines[0].split(',').map((h) => h.replace(/^"|"$/g, '').trim().toLowerCase());
+    const parseLine = (text: string): string[] => {
+      const result: string[] = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let j = 0; j < text.length; j++) {
+        const c = text[j];
+        if (c === '"') {
+          if (inQuotes && text[j + 1] === '"') {
+            cur += '"';
+            j++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (c === ',' && !inQuotes) {
+          result.push(cur.trim());
+          cur = '';
+        } else {
+          cur += c;
+        }
+      }
+      result.push(cur.trim());
+      return result;
+    };
+
+    const header = parseLine(lines[0]).map((h) => h.replace(/^"|"$/g, '').trim().toLowerCase());
 
     const rows: CSVRowInput[] = [];
 
     for (let i = 1; i < lines.length; i++) {
-      // Basic CSV splitter respecting quoted fields
-      const values = lines[i].match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || lines[i].split(',');
-      const cleanValues = values.map((v) => v.replace(/^"|"$/g, '').trim());
+      const cleanValues = parseLine(lines[i]);
 
       const row: Record<string, string> = {};
 

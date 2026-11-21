@@ -1,8 +1,5 @@
-import { PrismaClient } from '@prisma/client';
 import { DEFAULT_ORGANIZATION_SETTINGS } from './organizationService';
-import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 export type PeriodFilter = 'today' | 'yesterday' | '7days' | '30days' | 'this_month';
 
@@ -13,7 +10,6 @@ export interface DateRange {
 
 export class AnalyticsService {
   static getDateRange(period: PeriodFilter = 'today'): DateRange {
-    const now = new Date();
     const startDate = new Date();
     const endDate = new Date();
 
@@ -73,7 +69,7 @@ export class AnalyticsService {
     });
 
     const transactionCount = sales.length;
-    const salesRevenue = sales.reduce((acc, s) => acc + s.total, 0);
+    const salesRevenue = sales.reduce((acc, s) => acc + Number(s.total), 0);
 
     let itemsSold = 0;
     let costOfGoodsSold = 0;
@@ -81,7 +77,7 @@ export class AnalyticsService {
     sales.forEach((sale) => {
       sale.items.forEach((item) => {
         itemsSold += item.quantity;
-        const purchaseCost = item.batch?.purchasePrice || 0;
+        const purchaseCost = item.batch ? Number(item.batch.purchasePrice) : 0;
         costOfGoodsSold += item.quantity * purchaseCost;
       });
     });
@@ -89,9 +85,9 @@ export class AnalyticsService {
     const averageTransactionValue = transactionCount > 0 ? salesRevenue / transactionCount : 0;
     const grossProfit = salesRevenue - costOfGoodsSold;
 
-    const cashSales = sales.filter((s) => s.paymentMethod === 'CASH').reduce((acc, s) => acc + s.total, 0);
-    const cardSales = sales.filter((s) => s.paymentMethod === 'CARD').reduce((acc, s) => acc + s.total, 0);
-    const digitalSales = sales.filter((s) => s.paymentMethod === 'DIGITAL').reduce((acc, s) => acc + s.total, 0);
+    const cashSales = sales.filter((s) => s.paymentMethod === 'CASH').reduce((acc, s) => acc + Number(s.total), 0);
+    const cardSales = sales.filter((s) => s.paymentMethod === 'CARD').reduce((acc, s) => acc + Number(s.total), 0);
+    const digitalSales = sales.filter((s) => s.paymentMethod === 'DIGITAL').reduce((acc, s) => acc + Number(s.total), 0);
 
     // 2. Fetch inventory metrics
     const org = await prisma.organization.findUnique({ where: { id: organizationId } });
@@ -127,8 +123,8 @@ export class AnalyticsService {
       med.batches.forEach((b) => {
         if (b.status === 'ACTIVE' && b.quantity > 0) {
           totalUnits += b.quantity;
-          inventoryCostValue += b.quantity * b.purchasePrice;
-          inventoryRetailValue += b.quantity * b.sellingPrice;
+          inventoryCostValue += b.quantity * Number(b.purchasePrice);
+          inventoryRetailValue += b.quantity * Number(b.sellingPrice);
 
           const expDate = new Date(b.expiryDate);
           if (expDate > now && expDate <= warningDateCutoff) {
@@ -202,7 +198,7 @@ export class AnalyticsService {
       };
 
       existing.totalQty += item.quantity;
-      existing.totalRevenue += item.subtotal;
+      existing.totalRevenue += Number(item.subtotal);
       productMap.set(item.medicineId, existing);
     });
 

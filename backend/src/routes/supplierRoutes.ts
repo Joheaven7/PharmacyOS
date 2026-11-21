@@ -11,5 +11,8 @@ router.use(enforceTenantIsolation);
 router.get('/', requirePermission('purchases.view'), SupplierController.listSuppliers);
 router.post('/', requirePermission('purchases.create'), SupplierController.createSupplier);
 router.get('/:id', requirePermission('purchases.view'), SupplierController.getSupplierById);
+router.put('/:id', requirePermission('purchases.create'), SupplierController.updateSupplier);
+router.patch('/:id', requirePermission('purchases.create'), SupplierController.updateSupplier);
+router.delete('/:id', requirePermission('purchases.create'), SupplierController.deactivateSupplier);
 
 export default router;

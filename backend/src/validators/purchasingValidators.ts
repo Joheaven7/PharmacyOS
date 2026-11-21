@@ -9,6 +9,15 @@ export interface CreateSupplierInput {
   notes?: string;
 }
 
+export interface UpdateSupplierInput {
+  name?: string;
+  contactPerson?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  notes?: string;
+}
+
 export interface PurchaseItemInput {
   medicineId: string;
   batchNumber: string;
@@ -46,6 +55,43 @@ export class PurchasingValidators {
       address: address ? String(address).trim() : undefined,
       notes: notes ? String(notes).trim() : undefined,
     };
+  }
+
+  static validateUpdateSupplier(body: Record<string, unknown>): UpdateSupplierInput {
+    const { name, contactPerson, phone, email, address, notes } = body;
+
+    const result: UpdateSupplierInput = {};
+
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length === 0) {
+        throw new AppError('Supplier name cannot be empty.', 400);
+      }
+      result.name = name.trim();
+    }
+
+    if (email !== undefined && email !== null && String(email).trim().length > 0) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
+        throw new AppError('Invalid supplier email format.', 400);
+      }
+      result.email = String(email).trim().toLowerCase();
+    } else if (email === null || (typeof email === 'string' && email.trim().length === 0)) {
+      result.email = undefined;
+    }
+
+    if (contactPerson !== undefined) {
+      result.contactPerson = contactPerson ? String(contactPerson).trim() : undefined;
+    }
+    if (phone !== undefined) {
+      result.phone = phone ? String(phone).trim() : undefined;
+    }
+    if (address !== undefined) {
+      result.address = address ? String(address).trim() : undefined;
+    }
+    if (notes !== undefined) {
+      result.notes = notes ? String(notes).trim() : undefined;
+    }
+
+    return result;
   }
 
   static validateCreatePurchase(body: Record<string, unknown>): CreatePurchaseInput {

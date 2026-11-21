@@ -5,6 +5,11 @@ import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Dialog } from '@/components/ui/Dialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 import {
   RotateCcw,
   Plus,
@@ -13,7 +18,6 @@ import {
   Trash2,
   CheckCircle,
   AlertCircle,
-  X,
   FileText,
   DollarSign,
   ShieldCheck,
@@ -95,6 +99,9 @@ export default function ReturnsPage() {
   const [expBatches, setExpBatches] = useState<BatchOption[]>([]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [returnConfirmOpen, setReturnConfirmOpen] = useState(false);
+  const [damageConfirmOpen, setDamageConfirmOpen] = useState(false);
+  const [expiredConfirmOpen, setExpiredConfirmOpen] = useState(false);
 
   const fetchReturns = useCallback(async () => {
     setIsLoading(true);
@@ -113,7 +120,7 @@ export default function ReturnsPage() {
 
   const fetchMedicines = useCallback(async () => {
     try {
-      const res = await fetch('/api/medicines?limit=200');
+      const res = await fetch('/api/medicines?page=1&limit=100');
       if (res.ok) {
         const json = await res.json();
         setMedicines(json.data.medicines);
@@ -183,8 +190,8 @@ export default function ReturnsPage() {
     }
   };
 
-  const handleProcessReturn = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleProcessReturn = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     const selectedItems = returnItemsState.filter((i) => i.selected && i.returnQty > 0);
     if (selectedItems.length === 0) {
       setMessage({ type: 'error', text: 'Please select at least one item to return.' });
@@ -246,8 +253,8 @@ export default function ReturnsPage() {
     }
   };
 
-  const handleDeclareDamage = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleDeclareDamage = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setIsSubmitting(true);
     setMessage(null);
 
@@ -295,8 +302,8 @@ export default function ReturnsPage() {
     }
   };
 
-  const handleDisposeExpired = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleDisposeExpired = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setIsSubmitting(true);
     setMessage(null);
 
@@ -330,38 +337,30 @@ export default function ReturnsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">Returns & Controlled Adjustments</h1>
-            <Badge variant="warning">
-              <RotateCcw className="w-3.5 h-3.5 mr-1" /> Reversal Ledger
-            </Badge>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Customer sales returns (sellable vs quarantine inspection), damaged stock declarations, and expired inventory disposal.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHeader
+        eyebrow="Operations"
+        title="Returns & Adjustments"
+        description="Process sales reversals, damaged stock, and expired inventory with an append-only ledger."
+        actions={
+          <>
           {hasPermission('inventory.adjust') && (
             <>
-              <Button variant="secondary" size="md" onClick={() => setShowDamageModal(true)}>
-                <AlertOctagon className="w-4 h-4 mr-1.5" /> Declare Damage
+              <Button variant="outline" size="md" onClick={() => setShowDamageModal(true)}>
+                <AlertOctagon className="h-4 w-4" /> Declare Damage
               </Button>
-              <Button variant="secondary" size="md" onClick={() => setShowExpiredModal(true)}>
-                <PackageX className="w-4 h-4 mr-1.5" /> Dispose Expired
+              <Button variant="outline" size="md" onClick={() => setShowExpiredModal(true)}>
+                <PackageX className="h-4 w-4" /> Dispose Expired
               </Button>
             </>
           )}
           {hasPermission('sales.return') && (
             <Button variant="primary" size="md" onClick={() => setShowReturnModal(true)}>
-              <RotateCcw className="w-4 h-4 mr-1.5" /> Process Customer Return
+              <RotateCcw className="h-4 w-4" /> Process Return
             </Button>
           )}
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {message && (
         <div
@@ -417,13 +416,22 @@ export default function ReturnsPage() {
         <div className="p-4 border-b border-slate-800 text-xs font-bold text-slate-200">
           Customer Sale Returns Log & Inspection Status
         </div>
+        <div className="grid gap-2 border-b border-slate-800 px-4 py-3 text-[11px] text-slate-400 sm:grid-cols-3">
+          <p><span className="font-semibold text-emerald-400">Sellable:</span> restocked and added to inventory.</p>
+          <p><span className="font-semibold text-amber-400">Damaged:</span> written out of sellable stock.</p>
+          <p><span className="font-semibold text-rose-400">Quarantined:</span> held outside sellable stock.</p>
+        </div>
         {isLoading ? (
-          <div className="p-8 text-center text-slate-400 text-xs">Loading Return Records...</div>
+          <LoadingSkeleton rows={6} />
         ) : returnsList.length === 0 ? (
-          <div className="p-10 text-center text-slate-500 text-xs">No customer returns recorded.</div>
+          <EmptyState
+            title="No customer returns recorded"
+            description="Completed sale returns will appear here."
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
+          <>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-900/90 text-slate-400 font-semibold border-b border-slate-800 uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="p-3.5 pl-5">Return #</th>
@@ -446,22 +454,38 @@ export default function ReturnsPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+              </table>
+            </div>
+            <div className="grid gap-3 p-3 md:hidden">
+              {returnsList.map((item) => (
+                <article key={item.id} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-mono text-sm font-bold text-amber-400">{item.returnNumber}</p>
+                      <p className="mt-1 text-xs text-brand-300">{item.sale?.saleNumber || 'Original sale unavailable'}</p>
+                    </div>
+                    <Badge variant="danger">{formatCurrency(item.totalRefund)}</Badge>
+                  </div>
+                  <p className="mt-3 text-xs text-slate-300">{item.reason}</p>
+                  <p className="mt-2 text-[11px] text-slate-500">
+                    {new Date(item.createdAt).toLocaleString()} · {item.cashier?.fullName || 'Cashier'}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </>
         )}
       </Card>
 
       {/* Customer Return Modal */}
       {showReturnModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-100">Process Customer Return</h3>
-              <button onClick={() => setShowReturnModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title="Process Customer Return"
+          description="Inspect and restock, quarantine, or mark returned items."
+          onClose={() => setShowReturnModal(false)}
+          size="lg"
+        >
             <div className="space-y-3">
               <div className="flex gap-2">
                 <input
@@ -477,7 +501,7 @@ export default function ReturnsPage() {
               </div>
 
               {foundSale && (
-                <form onSubmit={handleProcessReturn} className="space-y-3 pt-2">
+                <form onSubmit={(event) => { event.preventDefault(); setReturnConfirmOpen(true); }} className="space-y-3 pt-2">
                   <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs">
                     <span className="font-semibold text-slate-300">Original Sale: </span>
                     <span className="font-mono text-brand-300 font-bold">{(foundSale as { saleNumber: string }).saleNumber}</span>
@@ -560,22 +584,19 @@ export default function ReturnsPage() {
                 </form>
               )}
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Declare Damage Modal */}
       {showDamageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-100">Declare Damaged Stock</h3>
-              <button onClick={() => setShowDamageModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleDeclareDamage} className="space-y-3">
+        <Dialog
+          open
+          title="Declare Damaged Stock"
+          description="Deduct damaged units and retain an immutable stock movement."
+          onClose={() => setShowDamageModal(false)}
+          size="sm"
+        >
+            <form onSubmit={(event) => { event.preventDefault(); setDamageConfirmOpen(true); }} className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-300">Select Medicine *</label>
                 <select
@@ -642,22 +663,19 @@ export default function ReturnsPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Dispose Expired Modal */}
       {showExpiredModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-100">Dispose Expired Stock Lot</h3>
-              <button onClick={() => setShowExpiredModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleDisposeExpired} className="space-y-3">
+        <Dialog
+          open
+          title="Dispose Expired Stock"
+          description="Remove an expired lot and retain an immutable disposal record."
+          onClose={() => setShowExpiredModal(false)}
+          size="sm"
+        >
+            <form onSubmit={(event) => { event.preventDefault(); setExpiredConfirmOpen(true); }} className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-300">Select Medicine *</label>
                 <select
@@ -712,9 +730,46 @@ export default function ReturnsPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
+      <ConfirmDialog
+        open={returnConfirmOpen}
+        title="Process customer return"
+        description="Confirm the selected quantities and inspection conditions. This creates a reversal and may change inventory."
+        confirmLabel="Process Return"
+        isConfirming={isSubmitting}
+        onCancel={() => setReturnConfirmOpen(false)}
+        onConfirm={async () => {
+          setReturnConfirmOpen(false);
+          await handleProcessReturn();
+        }}
+      />
+      <ConfirmDialog
+        open={damageConfirmOpen}
+        title="Deduct damaged stock"
+        description="Confirm this damaged-stock adjustment and append it to the stock movement ledger."
+        confirmLabel="Deduct Stock"
+        destructive
+        isConfirming={isSubmitting}
+        onCancel={() => setDamageConfirmOpen(false)}
+        onConfirm={async () => {
+          setDamageConfirmOpen(false);
+          await handleDeclareDamage();
+        }}
+      />
+      <ConfirmDialog
+        open={expiredConfirmOpen}
+        title="Dispose expired stock"
+        description="Confirm disposal of this expired batch. The stock quantity will be reduced and the action recorded."
+        confirmLabel="Dispose Stock"
+        destructive
+        isConfirming={isSubmitting}
+        onCancel={() => setExpiredConfirmOpen(false)}
+        onConfirm={async () => {
+          setExpiredConfirmOpen(false);
+          await handleDisposeExpired();
+        }}
+      />
     </div>
   );
 }

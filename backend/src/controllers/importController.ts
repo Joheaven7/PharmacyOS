@@ -4,7 +4,7 @@ import { ImportService } from '../services/importService';
 import { logger } from '../utils/logger';
 
 export class ImportController {
-  static async previewImport(req: AuthenticatedRequest, res: Response) {
+  static async previewImport(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       const organizationId = req.user!.organizationId;
       const { csvContent, rows } = req.body;
@@ -15,10 +15,11 @@ export class ImportController {
       }
 
       if (!Array.isArray(rowData) || rowData.length === 0) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
           error: 'No valid data rows supplied in import request.',
         });
+        return;
       }
 
       const preview = await ImportService.previewImport(organizationId, rowData);
@@ -33,17 +34,18 @@ export class ImportController {
     }
   }
 
-  static async executeImport(req: AuthenticatedRequest, res: Response) {
+  static async executeImport(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
       const organizationId = req.user!.organizationId;
       const userId = req.user!.userId;
       const { rows } = req.body;
 
       if (!Array.isArray(rows) || rows.length === 0) {
-        return res.status(400).json({
+        res.status(400).json({
           success: false,
           error: 'No rows provided for execution.',
         });
+        return;
       }
 
       const result = await ImportService.executeImport(organizationId, userId, rows);

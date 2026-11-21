@@ -57,4 +57,43 @@ describe('Auth Utilities & RBAC Validations', () => {
       })
     ).toThrow();
   });
+
+  it('should validate login input with optional organizationId', () => {
+    const inputWithoutOrg = AuthValidators.validateLogin({
+      emailOrUsername: 'Pharmacist@Example.com',
+      password: 'SecurePass123!',
+    });
+    expect(inputWithoutOrg.emailOrUsername).toBe('pharmacist@example.com');
+    expect(inputWithoutOrg.organizationId).toBeUndefined();
+
+    const inputWithOrg = AuthValidators.validateLogin({
+      emailOrUsername: 'Pharmacist@Example.com',
+      password: 'SecurePass123!',
+      organizationId: 'org-tenant-123',
+    });
+    expect(inputWithOrg.organizationId).toBe('org-tenant-123');
+  });
+
+  it('should validate change password input correctly', () => {
+    expect(() =>
+      AuthValidators.validateChangePassword({
+        currentPassword: '',
+        newPassword: 'ValidNewPass123!',
+      })
+    ).toThrow();
+
+    expect(() =>
+      AuthValidators.validateChangePassword({
+        currentPassword: 'OldPass123!',
+        newPassword: '',
+      })
+    ).toThrow();
+
+    const valid = AuthValidators.validateChangePassword({
+      currentPassword: 'OldPass123!',
+      newPassword: 'NewPass123!Secure',
+    });
+    expect(valid.currentPassword).toBe('OldPass123!');
+    expect(valid.newPassword).toBe('NewPass123!Secure');
+  });
 });

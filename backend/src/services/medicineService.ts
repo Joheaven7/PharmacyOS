@@ -1,9 +1,7 @@
-import { PrismaClient } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
 import { CreateMedicineInput, UpdateMedicineInput, CreateCategoryInput } from '../validators/medicineValidators';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 export interface MedicineQueryOptions {
   search?: string;
@@ -241,7 +239,7 @@ export class MedicineService {
         action: 'UPDATE_MEDICINE',
         entity: 'Medicine',
         entityId: id,
-        metadata: { changes: input },
+        metadata: { changes: input } as any,
       },
     });
 

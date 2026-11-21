@@ -3,9 +3,10 @@
 import React, { useState } from 'react';
 import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/Button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
-import { Sparkles, Lock, Mail, User, Building2, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Lock, Mail, User, Building2, Eye, EyeOff, ShieldCheck, AlertCircle, Cross, Pill } from 'lucide-react';
+
+const inputClass =
+  'w-full pl-9 pr-4 py-2.5 text-sm bg-[#f8faff] border border-[#e2e8f0] rounded-2xl text-[#1a1f36] placeholder:text-[#94a3b8] focus:outline-none focus:ring-2 focus:ring-brand-300 focus:border-brand-400 transition-all';
 
 export default function LoginPage() {
   const { login, registerOwner } = useAuth();
@@ -14,10 +15,8 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Form states
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-
   const [pharmacyName, setPharmacyName] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -28,240 +27,249 @@ export default function LoginPage() {
     e.preventDefault();
     setErrorMsg(null);
     setIsSubmitting(true);
-
-    const res = await login({
-      emailOrUsername: loginIdentifier,
-      password: loginPassword,
-    });
-
+    const res = await login({ emailOrUsername: loginIdentifier, password: loginPassword });
     setIsSubmitting(false);
-    if (!res.success) {
-      setErrorMsg(res.error || 'Invalid credentials');
-    }
+    if (!res.success) setErrorMsg(res.error || 'Invalid credentials');
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setIsSubmitting(true);
-
-    const res = await registerOwner({
-      pharmacyName,
-      fullName,
-      email,
-      username,
-      password: regPassword,
-    });
-
+    const res = await registerOwner({ pharmacyName, fullName, email, username, password: regPassword });
     setIsSubmitting(false);
-    if (!res.success) {
-      setErrorMsg(res.error || 'Registration failed');
-    }
+    if (!res.success) setErrorMsg(res.error || 'Registration failed');
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4 relative overflow-hidden select-none">
-      {/* Dynamic Background Glow effects */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-brand-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-10 right-10 w-80 h-80 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen flex bg-[#f0f4ff] select-none overflow-hidden">
+      {/* Left Panel — Blue hero */}
+      <div className="hidden lg:flex flex-col justify-between w-[45%] bg-hero-gradient p-12 relative overflow-hidden">
+        {/* Decorative blobs */}
+        <div className="absolute -right-16 -top-16 w-72 h-72 rounded-full bg-white/10 pointer-events-none" />
+        <div className="absolute -left-8 bottom-24 w-56 h-56 rounded-full bg-white/8 pointer-events-none" />
+        <div className="absolute right-16 bottom-16 w-32 h-32 rounded-full bg-white/10 pointer-events-none" />
 
-      <div className="w-full max-w-md space-y-6 relative z-10">
-        {/* Brand Header */}
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-glow mb-2">
-            <Sparkles className="w-6 h-6 text-emerald-200" />
+        {/* Brand */}
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center">
+            <Cross className="w-5 h-5 text-white" fill="white" />
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-slate-100 to-brand-300">
-            PharmacyOS
-          </h1>
-          <p className="text-xs text-slate-400">
-            Multi-Tenant Pharmacy Inventory, POS & Business Platform
-          </p>
+          <span className="text-white font-extrabold text-xl tracking-tight">PharmacyOS</span>
         </div>
 
-        {/* Tab Switcher */}
-        <div className="flex p-1 bg-slate-900/90 rounded-2xl border border-slate-800">
-          <button
-            type="button"
-            onClick={() => { setMode('login'); setErrorMsg(null); }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-xl transition-all ${
-              mode === 'login'
-                ? 'bg-brand-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode('register'); setErrorMsg(null); }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-xl transition-all ${
-              mode === 'register'
-                ? 'bg-brand-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Register Pharmacy
-          </button>
+        {/* Center illustration area */}
+        <div className="relative z-10 flex flex-col items-center justify-center flex-1 gap-8 py-12">
+          {/* Icon grid */}
+          <div className="grid grid-cols-3 gap-4">
+            {[
+              { icon: '💊', label: 'Medicines' },
+              { icon: '📦', label: 'Inventory' },
+              { icon: '🧾', label: 'Sales' },
+              { icon: '📊', label: 'Analytics' },
+              { icon: '🏥', label: 'Multi-Tenant' },
+              { icon: '🔒', label: 'Secure' },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex flex-col items-center justify-center w-20 h-20 rounded-2xl bg-white/15 backdrop-blur-sm gap-1.5 hover:bg-white/25 transition-all duration-150"
+              >
+                <span className="text-2xl">{item.icon}</span>
+                <span className="text-white/80 text-[10px] font-semibold">{item.label}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="text-center space-y-2">
+            <h2 className="text-2xl font-extrabold text-white">Pharmacy Management</h2>
+            <p className="text-white/70 text-sm max-w-xs">
+              Multi-tenant POS, inventory, FEFO expiry tracking, and real-time analytics in one platform.
+            </p>
+          </div>
         </div>
 
-        {/* Form Card */}
-        <Card hoverEffect={false} className="border-slate-800/80 shadow-2xl">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base font-bold text-slate-100">
-              {mode === 'login' ? 'Welcome Back' : 'Register New Pharmacy Tenant'}
-            </CardTitle>
-            <CardDescription className="text-xs">
+        {/* Footer badges */}
+        <div className="relative z-10 flex flex-wrap gap-2">
+          {['FEFO Inventory', 'Multi-Tenant', 'Audit Logs', 'RBAC Auth'].map((tag) => (
+            <span key={tag} className="px-3 py-1 bg-white/15 text-white/90 text-xs font-semibold rounded-full">
+              {tag}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Right Panel — Form */}
+      <div className="flex-1 flex items-center justify-center p-8">
+        <div className="w-full max-w-md space-y-6">
+          {/* Mobile logo */}
+          <div className="lg:hidden flex items-center gap-3 mb-6">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center">
+              <Cross className="w-5 h-5 text-white" fill="white" />
+            </div>
+            <span className="font-extrabold text-xl text-[#1a1f36]">PharmacyOS</span>
+          </div>
+
+          {/* Heading */}
+          <div className="space-y-1">
+            <h1 className="text-2xl font-extrabold text-[#1a1f36]">
+              {mode === 'login' ? 'Welcome back!' : 'Create your pharmacy'}
+            </h1>
+            <p className="text-sm text-[#94a3b8]">
               {mode === 'login'
-                ? 'Enter your pharmacy credentials to access your organization workspace.'
-                : 'Setup initial pharmacy organization profile and owner account.'}
-            </CardDescription>
-          </CardHeader>
+                ? 'Sign in to your organization workspace.'
+                : 'Register a new pharmacy tenant and owner account.'}
+            </p>
+          </div>
 
-          <CardContent className="space-y-4 pt-4">
+          {/* Tab switcher */}
+          <div className="flex p-1 bg-white rounded-2xl border border-[#e2e8f0] shadow-card">
+            {(['login', 'register'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                id={`auth-tab-${m}`}
+                onClick={() => { setMode(m); setErrorMsg(null); }}
+                className={`flex-1 py-2 text-sm font-semibold rounded-xl transition-all ${
+                  mode === m
+                    ? 'bg-brand-600 text-white shadow'
+                    : 'text-[#94a3b8] hover:text-brand-600'
+                }`}
+              >
+                {m === 'login' ? 'Sign In' : 'Register Pharmacy'}
+              </button>
+            ))}
+          </div>
+
+          {/* Form card */}
+          <div className="bg-white rounded-3xl border border-[#e2e8f0] shadow-card p-6 space-y-4">
             {errorMsg && (
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-950/70 border border-rose-800/80 text-rose-300 text-xs">
+              <div className="flex items-center gap-2 p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 text-sm">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
             {mode === 'login' ? (
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <form id="login-form" onSubmit={handleLoginSubmit} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300">Email or Username</label>
+                  <label className="text-xs font-semibold text-[#64748b]">Email or Username</label>
                   <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94a3b8]" />
                     <input
+                      id="login-identifier"
                       type="text"
                       required
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
-                      placeholder="owner@pharmacy.com or username"
-                      className="w-full pl-9 pr-4 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                      placeholder="owner@pharmacy.com"
+                      className={inputClass}
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300">Password</label>
+                  <label className="text-xs font-semibold text-[#64748b]">Password</label>
                   <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94a3b8]" />
                     <input
+                      id="login-password"
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full pl-9 pr-10 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                      placeholder="••••••••••"
+                      className={inputClass + ' pr-10'}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#94a3b8] hover:text-brand-500"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
-                <Button variant="primary" size="md" type="submit" disabled={isSubmitting} className="w-full mt-2">
-                  {isSubmitting ? 'Authenticating...' : 'Sign In to Workspace'}
+                <Button
+                  id="login-submit"
+                  variant="primary"
+                  size="md"
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full mt-2"
+                >
+                  {isSubmitting ? 'Signing in...' : 'Sign In to Workspace'}
                 </Button>
               </form>
             ) : (
-              <form onSubmit={handleRegisterSubmit} className="space-y-3">
+              <form id="register-form" onSubmit={handleRegisterSubmit} className="space-y-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300">Pharmacy / Business Name</label>
+                  <label className="text-xs font-semibold text-[#64748b]">Pharmacy Name</label>
                   <div className="relative">
-                    <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-                    <input
-                      type="text"
-                      required
-                      value={pharmacyName}
-                      onChange={(e) => setPharmacyName(e.target.value)}
-                      placeholder="e.g. Metro Care Pharmacy"
-                      className="w-full pl-9 pr-4 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
-                    />
+                    <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94a3b8]" />
+                    <input type="text" required value={pharmacyName} onChange={(e) => setPharmacyName(e.target.value)} placeholder="e.g. Metro Care Pharmacy" className={inputClass} />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300">Owner Full Name</label>
+                  <label className="text-xs font-semibold text-[#64748b]">Owner Full Name</label>
                   <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-                    <input
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Dr. Abebe Bekele"
-                      className="w-full pl-9 pr-4 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
-                    />
+                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94a3b8]" />
+                    <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Dr. Abebe Bekele" className={inputClass} />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-300">Email</label>
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="owner@pharmacy.com"
-                      className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
-                    />
+                    <label className="text-xs font-semibold text-[#64748b]">Email</label>
+                    <input id="reg-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@pharmacy.com"
+                      className="w-full px-3 py-2.5 text-sm bg-[#f8faff] border border-[#e2e8f0] rounded-2xl text-[#1a1f36] placeholder:text-[#94a3b8] focus:outline-none focus:ring-2 focus:ring-brand-300 transition-all" />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-300">Username</label>
-                    <input
-                      type="text"
-                      required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="abebe_owner"
-                      className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
-                    />
+                    <label className="text-xs font-semibold text-[#64748b]">Username</label>
+                    <input id="reg-username" type="text" required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="abebe_owner"
+                      className="w-full px-3 py-2.5 text-sm bg-[#f8faff] border border-[#e2e8f0] rounded-2xl text-[#1a1f36] placeholder:text-[#94a3b8] focus:outline-none focus:ring-2 focus:ring-brand-300 transition-all" />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300">Password (Min 8 chars, 1 uppercase, 1 number)</label>
+                  <label className="text-xs font-semibold text-[#64748b]">Password (min 8 chars)</label>
                   <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94a3b8]" />
                     <input
+                      id="reg-password"
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full pl-9 pr-10 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                      placeholder="••••••••••"
+                      className={inputClass + ' pr-10'}
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
-                    >
+                    <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#94a3b8] hover:text-brand-500">
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
-                <Button variant="primary" size="md" type="submit" disabled={isSubmitting} className="w-full mt-2">
-                  {isSubmitting ? 'Registering Organization...' : 'Create Pharmacy & Register Owner'}
+                <Button
+                  id="register-submit"
+                  variant="primary"
+                  size="md"
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full mt-2"
+                >
+                  {isSubmitting ? 'Creating Pharmacy...' : 'Create Pharmacy & Register Owner'}
                 </Button>
               </form>
             )}
 
-            <div className="pt-2 text-center">
-              <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-800">
-                <ShieldCheck className="w-3 h-3 text-emerald-400 mr-1" />
-                Protected by HttpOnly Cookies & RBAC Authorization
-              </Badge>
+            <div className="pt-1 flex items-center justify-center gap-1.5 text-xs text-[#94a3b8]">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Protected by HttpOnly Cookies & RBAC Authorization</span>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </div>
     </div>
   );

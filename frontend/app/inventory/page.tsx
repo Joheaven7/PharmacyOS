@@ -5,6 +5,10 @@ import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Dialog } from '@/components/ui/Dialog';
 import {
   Boxes,
   Search,
@@ -73,6 +77,8 @@ export default function InventoryPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'low' | 'out' | 'expired'>('all');
+  const [sortBy, setSortBy] = useState<'name' | 'stock' | 'expiry'>('name');
 
   // Selected Medicine & Batches Modal
   const [selectedMedicine, setSelectedMedicine] = useState<MedicineInventoryItem | null>(null);
@@ -262,35 +268,44 @@ export default function InventoryPage() {
   const totalBatches = inventoryList.reduce((acc, i) => acc + i.activeBatchesCount, 0);
   const lowStockCount = inventoryList.filter((i) => i.sellableQuantity < 10).length;
 
+  const visibleInventory = inventoryList
+    .filter((item) => {
+      if (statusFilter === 'low') return item.sellableQuantity > 0 && item.sellableQuantity < 10;
+      if (statusFilter === 'out') return item.sellableQuantity === 0;
+      if (statusFilter === 'expired') return item.expiredQuantity > 0;
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'stock') return b.sellableQuantity - a.sellableQuantity;
+      if (sortBy === 'expiry') {
+        if (!a.earliestExpiry) return 1;
+        if (!b.earliestExpiry) return -1;
+        return new Date(a.earliestExpiry).getTime() - new Date(b.earliestExpiry).getTime();
+      }
+      return a.name.localeCompare(b.name);
+    });
+
   return (
     <div className="space-y-6">
-      {/* Header & Actions */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">Batch Inventory & Stock Ledger</h1>
-            <Badge variant="success">
-              <Layers className="w-3.5 h-3.5 mr-1" /> Immutable FEFO Ledger
-            </Badge>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Track medicine batch lots, FEFO expiry consumption, stock movements, and inventory adjustments.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {hasPermission('inventory.adjust') && (
-            <Button variant="secondary" size="md" onClick={() => setShowAdjustModal(true)}>
-              <TrendingUp className="w-4 h-4 mr-2" /> Adjust Stock
-            </Button>
-          )}
-          {hasPermission('inventory.receive') && (
-            <Button variant="primary" size="md" onClick={() => setShowReceiveModal(true)}>
-              <Plus className="w-4 h-4 mr-2" /> Receive Stock Batch
-            </Button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Catalog & Stock"
+        title="Batch Inventory"
+        description="Track FEFO batches, expiry risk, stock movements, and controlled adjustments."
+        actions={
+          <>
+            {hasPermission('inventory.adjust') && (
+              <Button variant="outline" size="md" onClick={() => setShowAdjustModal(true)}>
+                <TrendingUp className="h-4 w-4" /> Adjust Stock
+              </Button>
+            )}
+            {hasPermission('inventory.receive') && (
+              <Button variant="primary" size="md" onClick={() => setShowReceiveModal(true)}>
+                <Plus className="h-4 w-4" /> Receive Stock
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {message && (
         <div
@@ -381,25 +396,82 @@ export default function InventoryPage() {
       {activeTab === 'inventory' ? (
         <div className="space-y-4">
           {/* Search bar */}
-          <div className="relative w-full max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter inventory by medicine name or barcode..."
-              className="w-full pl-9 pr-4 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
-            />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:max-w-md">
+              <label htmlFor="inventory-search" className="sr-only">Search inventory</label>
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <input
+                id="inventory-search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search medicine name, barcode, or SKU"
+                className="w-full pl-9 pr-4 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+            <select
+              aria-label="Filter stock status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | 'low' | 'out' | 'expired')}
+              className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs sm:w-44"
+            >
+              <option value="all">All stock status</option>
+              <option value="low">Low stock</option>
+              <option value="out">Out of stock</option>
+              <option value="expired">Expired stock</option>
+            </select>
+            <select
+              aria-label="Sort inventory"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as 'name' | 'stock' | 'expiry')}
+              className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs sm:w-44"
+            >
+              <option value="name">Sort: Product name</option>
+              <option value="stock">Sort: Stock quantity</option>
+              <option value="expiry">Sort: Earliest expiry</option>
+            </select>
           </div>
 
           {/* Medicine Stock Summary Table */}
           <Card hoverEffect={false} className="p-0 overflow-hidden">
             {isLoading ? (
-              <div className="p-8 text-center text-slate-400 text-xs">Loading Inventory Data...</div>
-            ) : inventoryList.length === 0 ? (
-              <div className="p-10 text-center text-slate-500 text-xs">No inventory records found.</div>
+              <LoadingSkeleton rows={6} />
+            ) : visibleInventory.length === 0 ? (
+              <EmptyState
+                title="No inventory records found"
+                description={search || statusFilter !== 'all'
+                  ? 'Try changing the search or stock status filter.'
+                  : 'Receive stock for a medicine batch to populate inventory.'}
+              />
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <div className="grid gap-3 p-3 md:hidden">
+                {visibleInventory.map((item) => (
+                  <div key={item.id} className="rounded-xl border border-[#e2e8f0] bg-white p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-bold text-[#1a1f36]">{item.name}</p>
+                        {item.barcode && <p className="mt-1 font-mono text-[10px] text-[#94a3b8]">{item.barcode}</p>}
+                      </div>
+                      {getExpiryBadge(item.earliestExpiry)}
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <span className="block text-[10px] text-[#94a3b8]">Sellable</span>
+                        <span className="font-bold text-[#1a1f36]">{item.sellableQuantity} {item.unit}s</span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-[#94a3b8]">Active batches</span>
+                        <span className="font-bold text-[#1a1f36]">{item.activeBatchesCount}</span>
+                      </div>
+                    </div>
+                    <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => viewBatches(item)}>
+                      View Batches ({item.totalBatchesCount})
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-xs text-slate-300">
                   <thead className="bg-slate-900/90 text-slate-400 font-semibold border-b border-slate-800 uppercase text-[10px] tracking-wider">
                     <tr>
@@ -412,7 +484,7 @@ export default function InventoryPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
-                    {inventoryList.map((item) => (
+                    {visibleInventory.map((item) => (
                       <tr key={item.id} className="hover:bg-slate-850/60 transition-colors">
                         <td className="p-3.5 pl-5 font-semibold text-slate-100">
                           <div>{item.name}</div>
@@ -458,6 +530,7 @@ export default function InventoryPage() {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </Card>
         </div>
@@ -528,18 +601,13 @@ export default function InventoryPage() {
 
       {/* Batch Details Modal */}
       {showBatchModal && selectedMedicine && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-100">{selectedMedicine.name}</h3>
-                <p className="text-xs text-slate-400">Batches & Expiry Dates for this product</p>
-              </div>
-              <button onClick={() => setShowBatchModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title={selectedMedicine.name}
+          description="Batches and expiry dates for this product"
+          onClose={() => setShowBatchModal(false)}
+          size="lg"
+        >
             <div className="space-y-3">
               {selectedBatches.length === 0 ? (
                 <div className="p-6 text-center text-slate-500 text-xs">No batches received for this medicine yet.</div>
@@ -571,8 +639,7 @@ export default function InventoryPage() {
                 ))
               )}
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Receive Stock Modal */}

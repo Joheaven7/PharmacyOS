@@ -12,18 +12,18 @@ export const Badge: React.FC<BadgeProps> = ({
   ...props
 }) => {
   const variants = {
-    default: 'bg-slate-800 text-slate-200 border-slate-700',
-    success: 'bg-emerald-950/60 text-emerald-400 border-emerald-800/50',
-    warning: 'bg-amber-950/60 text-amber-400 border-amber-800/50',
-    danger: 'bg-rose-950/60 text-rose-400 border-rose-800/50',
-    info: 'bg-cyan-950/60 text-cyan-400 border-cyan-800/50',
-    outline: 'bg-transparent text-slate-300 border-slate-700',
+    default: 'bg-[#f0f4ff] text-[#3b82f6] border-[#bfdbfe]',
+    success: 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]',
+    warning: 'bg-[#fffbeb] text-[#d97706] border-[#fde68a]',
+    danger:  'bg-[#fff1f2] text-[#dc2626] border-[#fecdd3]',
+    info:    'bg-[#f0f9ff] text-[#0284c7] border-[#bae6fd]',
+    outline: 'bg-transparent text-[#64748b] border-[#e2e8f0]',
   };
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border transition-colors',
+        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border transition-colors',
         variants[variant],
         className
       )}

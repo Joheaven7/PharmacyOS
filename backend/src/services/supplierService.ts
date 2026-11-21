@@ -1,16 +1,30 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
-import { CreateSupplierInput } from '../validators/purchasingValidators';
-
-const prisma = new PrismaClient();
+import { CreateSupplierInput, UpdateSupplierInput } from '../validators/purchasingValidators';
+import { prisma } from '../lib/prisma';
 
 export class SupplierService {
-  static async listSuppliers(organizationId: string) {
+  static async listSuppliers(organizationId: string, search?: string) {
+    const where: Prisma.SupplierWhereInput = {
+      organizationId,
+      active: true,
+    };
+
+    if (search && search.trim().length > 0) {
+      const q = search.trim();
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { contactPerson: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+
     return prisma.supplier.findMany({
-      where: { organizationId, active: true },
+      where,
       include: {
         purchases: {
-          select: { id: true, invoiceNumber: true, total: true, purchaseDate: true },
+          select: { id: true, invoiceNumber: true, total: true, purchaseDate: true, status: true },
           orderBy: { purchaseDate: 'desc' },
           take: 5,
         },
@@ -43,6 +57,55 @@ export class SupplierService {
         address: input.address,
         notes: input.notes,
         active: true,
+      },
+    });
+  }
+
+  static async updateSupplier(organizationId: string, id: string, input: UpdateSupplierInput) {
+    const existing = await prisma.supplier.findFirst({
+      where: { id, organizationId },
+    });
+
+    if (!existing) {
+      throw new AppError('Supplier not found.', 404);
+    }
+
+    if (input.name && input.name !== existing.name) {
+      const duplicate = await prisma.supplier.findUnique({
+        where: {
+          organizationId_name: {
+            organizationId,
+            name: input.name,
+          },
+        },
+      });
+
+      if (duplicate && duplicate.id !== id) {
+        throw new AppError(`Supplier name '${input.name}' is already in use.`, 409);
+      }
+    }
+
+    return prisma.supplier.update({
+      where: { id },
+      data: {
+        ...input,
+      },
+    });
+  }
+
+  static async deactivateSupplier(organizationId: string, id: string) {
+    const existing = await prisma.supplier.findFirst({
+      where: { id, organizationId },
+    });
+
+    if (!existing) {
+      throw new AppError('Supplier not found.', 404);
+    }
+
+    return prisma.supplier.update({
+      where: { id },
+      data: {
+        active: false,
       },
     });
   }

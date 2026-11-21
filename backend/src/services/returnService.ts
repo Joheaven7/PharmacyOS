@@ -1,9 +1,9 @@
-import { PrismaClient, ReturnCondition } from '@prisma/client';
+import { ReturnCondition, StockMovementType } from '@prisma/client';
+import { randomUUID } from 'crypto';
 import { AppError } from '../middleware/errorHandler';
 import { ProcessSaleReturnInput, DeclareDamageInput, DisposeExpiredInput } from '../validators/returnsValidators';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 export class ReturnService {
   private static async generateReturnNumber(organizationId: string): Promise<string> {
@@ -41,6 +41,7 @@ export class ReturnService {
       throw new AppError('Target sale transaction not found.', 404);
     }
 
+    const saleReturnId = randomUUID();
     const returnNumber = await this.generateReturnNumber(organizationId);
 
     // Calculate previous returned quantities per sale item
@@ -78,7 +79,7 @@ export class ReturnService {
           );
         }
 
-        const refundForLine = retItem.quantity * originalSaleItem.unitPrice;
+        const refundForLine = retItem.quantity * Number(originalSaleItem.unitPrice);
         totalRefund += refundForLine;
 
         // Inventory Stock Movement handling depending on inspected condition
@@ -90,22 +91,62 @@ export class ReturnService {
             where: { id: retItem.batchId },
             data: { quantity: { increment: retItem.quantity } },
           });
-        }
 
-        // CRITICAL INVENTORY RULE: Write immutable StockMovement
-        await tx.stockMovement.create({
-          data: {
-            organizationId,
-            medicineId: retItem.medicineId,
-            batchId: retItem.batchId,
-            type: 'RETURN',
-            quantity: isSellable ? retItem.quantity : 0, // 0 sellable qty change for quarantine
-            referenceType: 'CUSTOMER_RETURN',
-            referenceId: sale.id,
-            reason: `Return ${returnNumber} (${retItem.condition}): ${input.reason}`,
-            userId: cashierId,
-          },
-        });
+          // CRITICAL INVENTORY RULE: Write immutable StockMovement
+          await tx.stockMovement.create({
+            data: {
+              organizationId,
+              medicineId: retItem.medicineId,
+              batchId: retItem.batchId,
+              type: 'RETURN',
+              quantity: retItem.quantity, // Positive IN into sellable stock
+              referenceType: 'CUSTOMER_RETURN',
+              referenceId: saleReturnId,
+              reason: `Return ${returnNumber} (${retItem.condition}): ${input.reason}`,
+              userId: cashierId,
+            },
+          });
+        } else {
+          // Non-sellable return (DAMAGED, EXPIRED, QUARANTINED):
+          // Batch sellable quantity is NOT incremented.
+          // To maintain complete audit integrity and physical inventory tracking (TD-14):
+          // 1. Record customer return movement (+Qty IN accepted from customer)
+          await tx.stockMovement.create({
+            data: {
+              organizationId,
+              medicineId: retItem.medicineId,
+              batchId: retItem.batchId,
+              type: 'RETURN',
+              quantity: retItem.quantity,
+              referenceType: 'CUSTOMER_RETURN',
+              referenceId: saleReturnId,
+              reason: `Return ${returnNumber} (${retItem.condition}) received: ${input.reason}`,
+              userId: cashierId,
+            },
+          });
+
+          // 2. Immediately record write-off/quarantine disposal movement (-Qty OUT)
+          const disposalType: StockMovementType =
+            retItem.condition === 'EXPIRED'
+              ? 'EXPIRY'
+              : retItem.condition === 'DAMAGED'
+              ? 'DAMAGE'
+              : 'ADJUSTMENT_OUT';
+
+          await tx.stockMovement.create({
+            data: {
+              organizationId,
+              medicineId: retItem.medicineId,
+              batchId: retItem.batchId,
+              type: disposalType,
+              quantity: -retItem.quantity, // Negative OUT to quarantine/disposal
+              referenceType: 'RETURN_DISPOSAL',
+              referenceId: saleReturnId,
+              reason: `Return ${returnNumber} (${retItem.condition}) write-off: ${input.reason}`,
+              userId: cashierId,
+            },
+          });
+        }
 
         createdReturnItems.push({
           medicineId: retItem.medicineId,
@@ -119,6 +160,7 @@ export class ReturnService {
       // Create SaleReturn Header
       const saleReturn = await tx.saleReturn.create({
         data: {
+          id: saleReturnId,
           organizationId,
           saleId: sale.id,
           returnNumber,

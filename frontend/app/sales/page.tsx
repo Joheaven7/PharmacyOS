@@ -1,10 +1,14 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Dialog } from '@/components/ui/Dialog';
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Pagination } from '@/components/ui/Pagination';
 import {
   ShoppingCart,
   Search,
@@ -12,7 +16,6 @@ import {
   Calendar,
   DollarSign,
   UserCheck,
-  X,
   CreditCard,
   Banknote,
   Smartphone,
@@ -47,53 +50,63 @@ export default function SalesHistoryPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
+  const [paymentFilter, setPaymentFilter] = useState<'ALL' | 'CASH' | 'CARD' | 'DIGITAL'>('ALL');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalSales, setTotalSales] = useState(0);
+  const [filteredRevenue, setFilteredRevenue] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [isDetailLoading, setIsDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
   const fetchSales = useCallback(async () => {
     setIsLoading(true);
+    setError(null);
     try {
-      const res = await fetch('/api/sales');
+      const params = new URLSearchParams({ page: String(page), limit: '20' });
+      if (search.trim()) params.set('search', search.trim());
+      if (paymentFilter !== 'ALL') params.set('paymentMethod', paymentFilter);
+      if (startDate) params.set('startDate', startDate);
+      if (endDate) params.set('endDate', endDate);
+
+      const res = await fetch(`/api/sales?${params.toString()}`);
       if (res.ok) {
         const json = await res.json();
         setSales(json.data.sales);
+        setTotalPages(json.data.pagination.totalPages);
+        setTotalSales(json.data.summary.totalSales);
+        setFilteredRevenue(json.data.summary.totalRevenue);
+      } else {
+        setError('Unable to load sales history.');
       }
     } catch {
-      // Non-blocking
+      setError('Unable to load sales history.');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [page, search, paymentFilter, startDate, endDate]);
 
   useEffect(() => {
     fetchSales();
   }, [fetchSales]);
 
-  const filteredSales = sales.filter((s) => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
-      s.saleNumber.toLowerCase().includes(q) ||
-      (s.cashier?.fullName && s.cashier.fullName.toLowerCase().includes(q))
-    );
-  });
-
-  const totalRevenue = sales.reduce((acc, s) => acc + s.total, 0);
+  const pageSize = 20;
+  const totalRevenue = filteredRevenue;
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">Sales History & Audit</h1>
-            <Badge variant="success">
-              <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Verified Transactions
-            </Badge>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Historical POS sales log, cashier activity audit, and exact FEFO batch allocation tracking.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Sales History"
+        description="Review completed POS transactions and exact FEFO batch allocations."
+        actions={
+          <Badge variant="success">
+            <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Verified Transactions
+          </Badge>
+        }
+      />
 
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -114,7 +127,7 @@ export default function SalesHistoryPage() {
               <span className="text-xs font-semibold text-slate-400">Completed Transactions</span>
               <ShoppingCart className="w-4 h-4 text-brand-400" />
             </div>
-            <div className="text-2xl font-bold text-slate-100 mt-2">{sales.length} Sales</div>
+            <div className="text-2xl font-bold text-slate-100 mt-2">{totalSales} Sales</div>
             <span className="text-[10px] text-slate-500">Atomic stock movements created</span>
           </CardContent>
         </Card>
@@ -126,34 +139,84 @@ export default function SalesHistoryPage() {
               <UserCheck className="w-4 h-4 text-cyan-400" />
             </div>
             <div className="text-2xl font-bold text-slate-100 mt-2">
-              {sales.length > 0 ? formatCurrency(totalRevenue / sales.length) : '$0.00'}
+              {totalSales > 0 ? formatCurrency(totalRevenue / totalSales) : '$0.00'}
             </div>
             <span className="text-[10px] text-slate-500">Per customer order average</span>
           </CardContent>
         </Card>
       </div>
 
-      {/* Search Filter */}
-      <div className="relative w-full max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Filter sales by Sale Number (SALE-2026-...) or Cashier Name..."
-          className="w-full pl-9 pr-4 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
-        />
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <div className="flex items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button variant="outline" size="sm" onClick={fetchSales}>Retry</Button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-3 lg:flex-row">
+        <div className="relative w-full sm:max-w-md">
+          <label htmlFor="sales-search" className="sr-only">Search sales</label>
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+          <input
+            id="sales-search"
+            type="search"
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            placeholder="Sale number or cashier..."
+            className="w-full pl-9 pr-4 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-500"
+          />
+        </div>
+        <select
+          aria-label="Filter sales by payment method"
+          value={paymentFilter}
+          onChange={(e) => { setPaymentFilter(e.target.value as 'ALL' | 'CASH' | 'CARD' | 'DIGITAL'); setPage(1); }}
+          className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs sm:w-44"
+        >
+          <option value="ALL">All payment methods</option>
+          <option value="CASH">Cash</option>
+          <option value="CARD">Card</option>
+          <option value="DIGITAL">Digital</option>
+        </select>
+        <label className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs">
+          <span className="sr-only">Start date</span>
+          <Calendar className="h-3.5 w-3.5 text-slate-500" />
+          <input
+            type="date"
+            aria-label="Start date"
+            value={startDate}
+            onChange={(e) => { setStartDate(e.target.value); setPage(1); }}
+            className="bg-transparent text-slate-100"
+          />
+        </label>
+        <label className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs">
+          <span className="sr-only">End date</span>
+          <input
+            type="date"
+            aria-label="End date"
+            value={endDate}
+            onChange={(e) => { setEndDate(e.target.value); setPage(1); }}
+            className="bg-transparent text-slate-100"
+          />
+        </label>
       </div>
 
       {/* Sales Table */}
       <Card hoverEffect={false} className="p-0 overflow-hidden">
         {isLoading ? (
-          <div className="p-8 text-center text-slate-400 text-xs">Loading Sales History...</div>
-        ) : filteredSales.length === 0 ? (
-          <div className="p-10 text-center text-slate-500 text-xs">No sales recorded yet.</div>
+          <LoadingSkeleton rows={6} />
+        ) : sales.length === 0 ? (
+          <EmptyState
+            title="No sales found"
+            description={search || paymentFilter !== 'ALL'
+              ? 'Try changing the search or payment method filter.'
+              : 'Completed POS sales will appear here.'}
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
+          <>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-xs text-slate-300">
               <thead className="bg-slate-900/90 text-slate-400 font-semibold border-b border-slate-800 uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="p-3.5 pl-5">Sale Number</th>
@@ -166,7 +229,7 @@ export default function SalesHistoryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-mono text-[11px]">
-                {filteredSales.map((s) => (
+                {sales.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-850/60 transition-colors">
                     <td className="p-3.5 pl-5 font-bold text-brand-300">{s.saleNumber}</td>
                     <td className="p-3.5 text-slate-400">{new Date(s.createdAt).toLocaleString()}</td>
@@ -183,12 +246,23 @@ export default function SalesHistoryPage() {
                         variant="ghost"
                         size="sm"
                         onClick={async () => {
-                          const res = await fetch(`/api/sales/${s.id}`);
-                          if (res.ok) {
-                            const json = await res.json();
-                            setSelectedSale(json.data.sale);
+                          setIsDetailLoading(true);
+                          setDetailError(null);
+                          try {
+                            const res = await fetch(`/api/sales/${s.id}`);
+                            if (res.ok) {
+                              const json = await res.json();
+                              setSelectedSale(json.data.sale);
+                            } else {
+                              setDetailError('Unable to load the sale allocation details.');
+                            }
+                          } catch {
+                            setDetailError('Unable to load the sale allocation details.');
+                          } finally {
+                            setIsDetailLoading(false);
                           }
                         }}
+                        disabled={isDetailLoading}
                       >
                         <Eye className="w-3.5 h-3.5 mr-1" /> View Allocations
                       </Button>
@@ -196,27 +270,78 @@ export default function SalesHistoryPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+              </table>
+            </div>
+            <div className="grid gap-3 p-3 md:hidden">
+              {sales.map((sale) => (
+                <article key={sale.id} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-mono text-sm font-bold text-brand-300">{sale.saleNumber}</p>
+                      <p className="mt-1 text-xs text-slate-400">{new Date(sale.createdAt).toLocaleString()}</p>
+                    </div>
+                    <Badge variant="info">{sale.paymentMethod}</Badge>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <dt className="text-slate-500">Cashier</dt>
+                      <dd className="mt-1 font-semibold text-slate-200">{sale.cashier?.fullName || 'Cashier'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Total</dt>
+                      <dd className="mt-1 font-bold text-emerald-400">{formatCurrency(sale.total)}</dd>
+                    </div>
+                  </dl>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-4 w-full"
+                    disabled={isDetailLoading}
+                    onClick={() => {
+                      setIsDetailLoading(true);
+                      setDetailError(null);
+                      fetch(`/api/sales/${sale.id}`)
+                        .then(async (res) => {
+                          if (!res.ok) throw new Error('Unable to load sale details');
+                          const json = await res.json();
+                          setSelectedSale(json.data.sale);
+                        })
+                        .catch(() => setDetailError('Unable to load the sale allocation details.'))
+                        .finally(() => setIsDetailLoading(false));
+                    }}
+                  >
+                    <Eye className="mr-1 h-3.5 w-3.5" /> View FEFO Allocations
+                  </Button>
+                </article>
+              ))}
+            </div>
+          </>
         )}
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={totalSales}
+          limit={pageSize}
+          onPageChange={setPage}
+          disabled={isLoading}
+        />
       </Card>
+
+      {detailError && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {detailError}
+        </div>
+      )}
 
       {/* Sale Detail & FEFO Allocation Modal */}
       {selectedSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-100">{selectedSale.saleNumber}</h3>
-                <p className="text-xs text-slate-400">
-                  Cashier: {selectedSale.cashier?.fullName} | Payment: {selectedSale.paymentMethod}
-                </p>
-              </div>
-              <button onClick={() => setSelectedSale(null)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title={selectedSale.saleNumber}
+          description={`Cashier: ${selectedSale.cashier?.fullName || 'Cashier'} | Payment: ${selectedSale.paymentMethod}`}
+          onClose={() => setSelectedSale(null)}
+          size="lg"
+        >
             <div className="space-y-3 text-xs">
               <div className="font-semibold text-slate-300">Exact FEFO Batch Deduction Breakdown</div>
               <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -241,8 +366,7 @@ export default function SalesHistoryPage() {
                 <span className="text-emerald-400">{formatCurrency(selectedSale.total)}</span>
               </div>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

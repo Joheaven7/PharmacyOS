@@ -3,8 +3,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/Button';
-import { Card, CardContent } from '@/components/ui/Card';
+import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Dialog } from '@/components/ui/Dialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useBarcodeScanner } from '@/hooks/useBarcodeScanner';
 import {
   ShoppingCart,
@@ -19,9 +24,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Printer,
-  X,
-  Sparkles,
-  Building2,
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 
@@ -67,7 +69,7 @@ interface ReceiptData {
 }
 
 export default function POSTerminalPage() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [catalog, setCatalog] = useState<MedicineCatalogItem[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
@@ -76,6 +78,7 @@ export default function POSTerminalPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [showCheckoutConfirm, setShowCheckoutConfirm] = useState(false);
 
   // Receipt Modal State
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
@@ -100,6 +103,17 @@ export default function POSTerminalPage() {
     fetchCatalog();
   }, [fetchCatalog]);
 
+  useEffect(() => {
+    const handleCheckoutShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && cart.length > 0 && !isProcessing) {
+        event.preventDefault();
+        setShowCheckoutConfirm(true);
+      }
+    };
+    window.addEventListener('keydown', handleCheckoutShortcut);
+    return () => window.removeEventListener('keydown', handleCheckoutShortcut);
+  }, [cart.length, isProcessing]);
+
   const addToCartByBarcode = useCallback(async (scannedCode: string) => {
     try {
       const res = await fetch(`/api/medicines/barcode/${encodeURIComponent(scannedCode)}`);
@@ -113,8 +127,8 @@ export default function POSTerminalPage() {
 
       // Fetch sellable stock
       const invRes = await fetch(`/api/inventory?search=${encodeURIComponent(med.name)}`);
-      let available = 100; // fallback
-      let unitPrice = 10.0; // fallback
+      let available = 0;
+      let unitPrice = 0;
 
       if (invRes.ok) {
         const invJson = await invRes.json();
@@ -131,6 +145,11 @@ export default function POSTerminalPage() {
         if (batchJson.data.batches.length > 0) {
           unitPrice = batchJson.data.batches[0].sellingPrice;
         }
+      }
+
+      if (unitPrice <= 0) {
+        setMessage({ type: 'error', text: `'${med.name}' has no active batch with a selling price.` });
+        return;
       }
 
       if (available <= 0) {
@@ -183,7 +202,7 @@ export default function POSTerminalPage() {
       return;
     }
 
-    let unitPrice = 10.0;
+    let unitPrice = 0;
     try {
       const res = await fetch(`/api/inventory/medicines/${item.id}/batches`);
       if (res.ok) {
@@ -193,7 +212,13 @@ export default function POSTerminalPage() {
         }
       }
     } catch {
-      // fallback
+      setMessage({ type: 'error', text: `Unable to load pricing for '${item.name}'.` });
+      return;
+    }
+
+    if (unitPrice <= 0) {
+      setMessage({ type: 'error', text: `'${item.name}' has no active batch with a selling price.` });
+      return;
     }
 
     setCart((prev) => {
@@ -314,20 +339,16 @@ export default function POSTerminalPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">Point of Sale (POS) Terminal</h1>
-            <Badge variant="success">
-              <QrCode className="w-3.5 h-3.5 mr-1" /> USB Scanner Listening
-            </Badge>
-          </div>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Scan package barcode or select medicines to checkout with automatic FEFO batch deductions.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Operations"
+        title="Point of Sale"
+        description="Barcode-first checkout with automatic FEFO stock deductions."
+        actions={
+          <Badge variant="success">
+            <QrCode className="mr-1 h-3.5 w-3.5" /> Scanner ready
+          </Badge>
+        }
+      />
 
       {message && (
         <div
@@ -347,21 +368,30 @@ export default function POSTerminalPage() {
         {/* Left: Product Quick Selector (7 cols) */}
         <div className="lg:col-span-7 space-y-3">
           <div className="relative">
+            <label htmlFor="pos-search" className="sr-only">Search products or enter barcode</label>
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
             <input
+              id="pos-search"
               type="text"
+              data-barcode-capture="true"
+              autoFocus
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search product catalog or scan USB barcode..."
+              placeholder="Search products or scan USB barcode..."
               className="w-full pl-9 pr-4 py-2.5 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-brand-500 shadow-sm"
             />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[65vh] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[65vh] overflow-y-auto pr-1">
             {isLoading ? (
-              <div className="col-span-full p-8 text-center text-slate-500 text-xs">Loading Catalog...</div>
+              <div className="col-span-full"><LoadingSkeleton rows={5} /></div>
             ) : filteredCatalog.length === 0 ? (
-              <div className="col-span-full p-8 text-center text-slate-500 text-xs">No matching products.</div>
+              <div className="col-span-full">
+                <EmptyState
+                  title="No matching products"
+                  description={search ? 'Try a different name or barcode.' : 'Inventory has no sellable products to show.'}
+                />
+              </div>
             ) : (
               filteredCatalog.map((item) => (
                 <button
@@ -407,11 +437,10 @@ export default function POSTerminalPage() {
               </div>
 
               {cart.length === 0 ? (
-                <div className="p-8 text-center text-slate-500 text-xs space-y-2">
-                  <ShoppingCart className="w-8 h-8 text-slate-700 mx-auto" />
-                  <div>Cart is empty</div>
-                  <p className="text-[10px] text-slate-600">Scan barcode or tap products on the left to build order.</p>
-                </div>
+                <EmptyState
+                  title="Cart is empty"
+                  description="Scan a barcode or select a product to begin a sale."
+                />
               ) : (
                 <div className="space-y-2 max-h-[35vh] overflow-y-auto pr-1">
                   {cart.map((item, idx) => (
@@ -427,6 +456,7 @@ export default function POSTerminalPage() {
                         <div className="flex items-center bg-slate-900 rounded-lg border border-slate-800 p-0.5">
                           <button
                             onClick={() => updateQuantity(idx, -1)}
+                            aria-label={`Decrease ${item.name} quantity`}
                             className="p-1 text-slate-400 hover:text-white"
                           >
                             <Minus className="w-3 h-3" />
@@ -434,6 +464,7 @@ export default function POSTerminalPage() {
                           <span className="px-2 font-mono font-bold text-slate-100">{item.quantity}</span>
                           <button
                             onClick={() => updateQuantity(idx, 1)}
+                            aria-label={`Increase ${item.name} quantity`}
                             className="p-1 text-slate-400 hover:text-white"
                           >
                             <Plus className="w-3 h-3" />
@@ -446,6 +477,7 @@ export default function POSTerminalPage() {
 
                         <button
                           onClick={() => removeFromCart(idx)}
+                          aria-label={`Remove ${item.name} from cart`}
                           className="p-1 text-slate-500 hover:text-rose-400"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -466,13 +498,21 @@ export default function POSTerminalPage() {
                 </div>
                 <div className="flex items-center justify-between text-slate-400">
                   <span>Discount ($)</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={discount}
-                    onChange={(e) => setDiscount(Number(e.target.value))}
-                    className="w-20 px-2 py-0.5 bg-slate-900 border border-slate-800 rounded text-right text-slate-100 focus:outline-none"
-                  />
+                  {hasPermission('sales.create') ? (
+                    <input
+                      id="pos-discount"
+                      aria-label="Sale discount"
+                      type="number"
+                      min="0"
+                      max={subtotal}
+                      step="0.01"
+                      value={discount}
+                      onChange={(e) => setDiscount(Math.max(0, Math.min(subtotal, Number(e.target.value))))}
+                      className="w-20 px-2 py-0.5 bg-slate-900 border border-slate-800 rounded text-right text-slate-100 focus:outline-none"
+                    />
+                  ) : (
+                    <span>$0.00</span>
+                  )}
                 </div>
                 <div className="flex justify-between font-bold text-slate-100 text-sm pt-1 border-t border-slate-800">
                   <span>Grand Total</span>
@@ -521,7 +561,7 @@ export default function POSTerminalPage() {
                 variant="primary"
                 size="lg"
                 disabled={cart.length === 0 || isProcessing}
-                onClick={handleCompleteSale}
+                onClick={() => setShowCheckoutConfirm(true)}
                 className="w-full text-base py-3"
               >
                 {isProcessing ? 'Deducting Stock & Processing...' : `Complete Sale (${formatCurrency(grandTotal)})`}
@@ -533,19 +573,15 @@ export default function POSTerminalPage() {
 
       {/* Printable Receipt Modal */}
       {showReceiptModal && receipt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <span className="font-bold text-sm text-slate-100 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Sale Receipt Generated
-              </span>
-              <button onClick={() => setShowReceiptModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title="Sale receipt"
+          description={`Receipt ${receipt.saleNumber}`}
+          onClose={() => setShowReceiptModal(false)}
+          size="sm"
+        >
             {/* Printable Receipt Card Body */}
-            <div className="p-5 rounded-2xl bg-white text-slate-900 font-mono text-xs space-y-3 shadow-inner">
+            <div id="pos-receipt" className="p-5 rounded-xl border border-[#e2e8f0] bg-white text-slate-900 font-mono text-xs space-y-3">
               <div className="text-center space-y-1 border-b border-slate-200 pb-3">
                 <div className="font-extrabold text-sm uppercase tracking-wider">{receipt.pharmacyName}</div>
                 {receipt.receiptHeader && <div className="text-[10px] text-slate-600">{receipt.receiptHeader}</div>}
@@ -596,9 +632,21 @@ export default function POSTerminalPage() {
                 Done / Next Sale
               </Button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
+
+      <ConfirmDialog
+        open={showCheckoutConfirm}
+        title="Complete sale"
+        description={`Process ${cart.length} item${cart.length === 1 ? '' : 's'} for ${formatCurrency(grandTotal)} by ${paymentMethod.toLowerCase()} payment?`}
+        confirmLabel="Complete Sale"
+        isConfirming={isProcessing}
+        onCancel={() => setShowCheckoutConfirm(false)}
+        onConfirm={async () => {
+          setShowCheckoutConfirm(false);
+          await handleCompleteSale();
+        }}
+      />
     </div>
   );
 }

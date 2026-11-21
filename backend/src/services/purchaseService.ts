@@ -1,12 +1,16 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PurchaseStatus } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
 import { CreatePurchaseInput } from '../validators/purchasingValidators';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
+import { calculateWeightedAverageCost } from '../utils/pricing';
 
 export class PurchaseService {
-  static async createAndReceivePurchase(
+  /**
+   * Phase 4.1: Two-Step Purchase Workflow
+   * Step 1: Create Purchase Draft (No inventory changes, status = DRAFT)
+   */
+  static async createPurchaseDraft(
     organizationId: string,
     userId: string,
     input: CreatePurchaseInput
@@ -33,7 +37,7 @@ export class PurchaseService {
 
     if (existingInvoice) {
       throw new AppError(
-        `Invoice number '${input.invoiceNumber}' has already been received for supplier '${supplier.name}'.`,
+        `Invoice number '${input.invoiceNumber}' already exists for supplier '${supplier.name}'.`,
         409
       );
     }
@@ -43,9 +47,8 @@ export class PurchaseService {
     const discount = input.discount || 0;
     const total = Math.max(0, subtotal - discount);
 
-    // 3. Atomic Database Transaction
+    // 3. Atomic Database Transaction: Create Header and Items as DRAFT without altering stock
     const purchaseResult = await prisma.$transaction(async (tx) => {
-      // Create Purchase Header
       const purchase = await tx.purchase.create({
         data: {
           organizationId,
@@ -55,7 +58,7 @@ export class PurchaseService {
           subtotal,
           discount,
           total,
-          status: 'COMPLETED',
+          status: 'DRAFT',
           createdById: userId,
         },
       });
@@ -65,71 +68,17 @@ export class PurchaseService {
       for (const item of input.items) {
         const expiryDateObj = new Date(item.expiryDate);
 
-        // A. Find existing batch or create new
-        let batch = await tx.batch.findUnique({
-          where: {
-            organizationId_medicineId_batchNumber: {
-              organizationId,
-              medicineId: item.medicineId,
-              batchNumber: item.batchNumber,
-            },
-          },
-        });
-
-        if (batch) {
-          batch = await tx.batch.update({
-            where: { id: batch.id },
-            data: {
-              quantity: { increment: item.quantity },
-              purchasePrice: item.purchasePrice,
-              sellingPrice: item.sellingPrice,
-              supplierId: input.supplierId,
-              status: 'ACTIVE',
-            },
-          });
-        } else {
-          batch = await tx.batch.create({
-            data: {
-              organizationId,
-              medicineId: item.medicineId,
-              batchNumber: item.batchNumber,
-              expiryDate: expiryDateObj,
-              quantity: item.quantity,
-              purchasePrice: item.purchasePrice,
-              sellingPrice: item.sellingPrice,
-              supplierId: input.supplierId,
-              status: 'ACTIVE',
-            },
-          });
-        }
-
-        // B. Create Purchase Item Detail
         const purchaseItem = await tx.purchaseItem.create({
           data: {
             purchaseId: purchase.id,
             medicineId: item.medicineId,
-            batchId: batch.id,
+            batchId: null, // Unallocated until received
             batchNumber: item.batchNumber,
             expiryDate: expiryDateObj,
             quantity: item.quantity,
             purchasePrice: item.purchasePrice,
             sellingPrice: item.sellingPrice,
             subtotal: item.quantity * item.purchasePrice,
-          },
-        });
-
-        // C. CRITICAL INVENTORY RULE: Write StockMovement
-        await tx.stockMovement.create({
-          data: {
-            organizationId,
-            medicineId: item.medicineId,
-            batchId: batch.id,
-            type: 'PURCHASE',
-            quantity: item.quantity,
-            referenceType: 'PURCHASE_INVOICE',
-            referenceId: purchase.id,
-            reason: `Purchase Invoice ${purchase.invoiceNumber} from ${supplier.name}`,
-            userId,
           },
         });
 
@@ -141,7 +90,7 @@ export class PurchaseService {
         data: {
           organizationId,
           userId,
-          action: 'RECEIVE_PURCHASE_INVOICE',
+          action: 'CREATE_PURCHASE_DRAFT',
           entity: 'Purchase',
           entityId: purchase.id,
           metadata: {
@@ -156,14 +105,225 @@ export class PurchaseService {
       return { purchase, items: createdItems };
     });
 
-    logger.info(`Purchase received: Invoice ${input.invoiceNumber} from ${supplier.name} (Total: $${total})`);
+    logger.info(`Purchase draft created: Invoice ${input.invoiceNumber} from ${supplier.name} (Total: $${total})`);
 
     return purchaseResult;
   }
 
-  static async listPurchases(organizationId: string) {
+  /**
+   * Phase 4.1: Two-Step Purchase Workflow
+   * Step 2: Receive Stock for a Draft Purchase Order
+   * Transitions status to COMPLETED, creates/updates batches with WAC, and writes immutable StockMovements.
+   */
+  static async receivePurchase(
+    organizationId: string,
+    userId: string,
+    purchaseId: string
+  ) {
+    const purchase = await prisma.purchase.findFirst({
+      where: { id: purchaseId, organizationId },
+      include: {
+        supplier: true,
+        items: true,
+      },
+    });
+
+    if (!purchase) {
+      throw new AppError('Purchase record not found.', 404);
+    }
+
+    if (purchase.status === 'COMPLETED') {
+      throw new AppError('Purchase order has already been received into stock.', 400);
+    }
+
+    if (purchase.status === 'CANCELLED') {
+      throw new AppError('Cannot receive a cancelled purchase order.', 400);
+    }
+
+    const receiveResult = await prisma.$transaction(async (tx) => {
+      const updatedItems = [];
+
+      for (const item of purchase.items) {
+        const itemPurchasePrice = Number(item.purchasePrice);
+        const itemSellingPrice = Number(item.sellingPrice);
+
+        // A. Find existing batch or create new
+        let batch = await tx.batch.findUnique({
+          where: {
+            organizationId_medicineId_batchNumber: {
+              organizationId,
+              medicineId: item.medicineId,
+              batchNumber: item.batchNumber,
+            },
+          },
+        });
+
+        if (batch) {
+          // Calculate Weighted Average Cost (WAC) to preserve historical cost basis (TD-14)
+          const weightedCost = calculateWeightedAverageCost(
+            batch.quantity,
+            Number(batch.purchasePrice),
+            item.quantity,
+            itemPurchasePrice
+          );
+
+          batch = await tx.batch.update({
+            where: { id: batch.id },
+            data: {
+              quantity: { increment: item.quantity },
+              purchasePrice: weightedCost,
+              sellingPrice: itemSellingPrice,
+              supplierId: purchase.supplierId,
+              status: 'ACTIVE',
+            },
+          });
+        } else {
+          batch = await tx.batch.create({
+            data: {
+              organizationId,
+              medicineId: item.medicineId,
+              batchNumber: item.batchNumber,
+              expiryDate: item.expiryDate,
+              quantity: item.quantity,
+              purchasePrice: itemPurchasePrice,
+              sellingPrice: itemSellingPrice,
+              supplierId: purchase.supplierId,
+              status: 'ACTIVE',
+            },
+          });
+        }
+
+        // B. Update PurchaseItem with batchId
+        const updatedItem = await tx.purchaseItem.update({
+          where: { id: item.id },
+          data: { batchId: batch.id },
+        });
+        updatedItems.push(updatedItem);
+
+        // C. CRITICAL INVENTORY RULE: Write immutable StockMovement
+        await tx.stockMovement.create({
+          data: {
+            organizationId,
+            medicineId: item.medicineId,
+            batchId: batch.id,
+            type: 'PURCHASE',
+            quantity: item.quantity,
+            referenceType: 'PURCHASE_RECEIVE',
+            referenceId: purchase.id,
+            reason: `Purchase Invoice ${purchase.invoiceNumber} received from ${purchase.supplier.name}`,
+            userId,
+          },
+        });
+      }
+
+      // D. Update Purchase Status to COMPLETED
+      const completedPurchase = await tx.purchase.update({
+        where: { id: purchase.id },
+        data: { status: 'COMPLETED' },
+      });
+
+      // E. Record Audit Log
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'RECEIVE_PURCHASE_ORDER',
+          entity: 'Purchase',
+          entityId: purchase.id,
+          metadata: {
+            invoiceNumber: purchase.invoiceNumber,
+            supplierName: purchase.supplier.name,
+            total: purchase.total,
+            itemCount: purchase.items.length,
+          },
+        },
+      });
+
+      return { purchase: completedPurchase, items: updatedItems };
+    });
+
+    logger.info(`Purchase order received: Invoice ${purchase.invoiceNumber} from ${purchase.supplier.name}`);
+
+    return receiveResult;
+  }
+
+  /**
+   * Cancel a Draft Purchase Order
+   * Cannot cancel already COMPLETED purchases (reversals/returns required).
+   */
+  static async cancelPurchase(
+    organizationId: string,
+    userId: string,
+    purchaseId: string,
+    reason?: string
+  ) {
+    const purchase = await prisma.purchase.findFirst({
+      where: { id: purchaseId, organizationId },
+      include: { supplier: true },
+    });
+
+    if (!purchase) {
+      throw new AppError('Purchase record not found.', 404);
+    }
+
+    if (purchase.status === 'COMPLETED') {
+      throw new AppError('Cannot cancel an already completed purchase order. Use supplier returns/adjustments.', 400);
+    }
+
+    if (purchase.status === 'CANCELLED') {
+      throw new AppError('Purchase order is already cancelled.', 400);
+    }
+
+    const cancelledPurchase = await prisma.$transaction(async (tx) => {
+      const updated = await tx.purchase.update({
+        where: { id: purchase.id },
+        data: { status: 'CANCELLED' },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'CANCEL_PURCHASE_ORDER',
+          entity: 'Purchase',
+          entityId: purchase.id,
+          metadata: {
+            invoiceNumber: purchase.invoiceNumber,
+            supplierName: purchase.supplier.name,
+            reason: reason || 'Cancelled by user',
+          },
+        },
+      });
+
+      return updated;
+    });
+
+    logger.info(`Purchase order cancelled: Invoice ${purchase.invoiceNumber}`);
+
+    return cancelledPurchase;
+  }
+
+  /**
+   * Single-Step Receive Convenience Method (Draft + Receive in sequence)
+   */
+  static async createAndReceivePurchase(
+    organizationId: string,
+    userId: string,
+    input: CreatePurchaseInput
+  ) {
+    const { purchase } = await this.createPurchaseDraft(organizationId, userId, input);
+    return this.receivePurchase(organizationId, userId, purchase.id);
+  }
+
+  static async listPurchases(organizationId: string, status?: string) {
+    const where: Prisma.PurchaseWhereInput = { organizationId };
+
+    if (status && ['DRAFT', 'COMPLETED', 'CANCELLED'].includes(status.toUpperCase())) {
+      where.status = status.toUpperCase() as PurchaseStatus;
+    }
+
     return prisma.purchase.findMany({
-      where: { organizationId },
+      where,
       include: {
         supplier: { select: { id: true, name: true } },
         createdBy: { select: { id: true, fullName: true, username: true } },

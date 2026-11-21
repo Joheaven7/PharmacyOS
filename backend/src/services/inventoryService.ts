@@ -1,9 +1,9 @@
-import { PrismaClient, StockMovementType, BatchStatus, Prisma } from '@prisma/client';
+import { StockMovementType, Prisma } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
 import { ReceiveStockInput, AdjustStockInput } from '../validators/inventoryValidators';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
+import { calculateWeightedAverageCost } from '../utils/pricing';
 
 export interface FEFOAllocation {
   batchId: string;
@@ -41,12 +41,20 @@ export class InventoryService {
       });
 
       if (batch) {
+        // Calculate Weighted Average Cost (WAC) to preserve historical cost basis (TD-14)
+        const weightedCost = calculateWeightedAverageCost(
+          batch.quantity,
+          Number(batch.purchasePrice),
+          input.quantity,
+          input.purchasePrice
+        );
+
         // Update quantity and price on existing batch
         batch = await tx.batch.update({
           where: { id: batch.id },
           data: {
             quantity: { increment: input.quantity },
-            purchasePrice: input.purchasePrice,
+            purchasePrice: weightedCost,
             sellingPrice: input.sellingPrice,
             status: 'ACTIVE',
           },
@@ -210,8 +218,8 @@ export class InventoryService {
         batchNumber: batch.batchNumber,
         expiryDate: batch.expiryDate,
         quantityToDeduct: takeQty,
-        purchasePrice: batch.purchasePrice,
-        sellingPrice: batch.sellingPrice,
+        purchasePrice: Number(batch.purchasePrice),
+        sellingPrice: Number(batch.sellingPrice),
       });
 
       remainingNeeded -= takeQty;
@@ -239,18 +247,65 @@ export class InventoryService {
     referenceId?: string,
     reason?: string
   ): Promise<FEFOAllocation[]> {
+    if (requestedQuantity <= 0) {
+      throw new AppError('Requested deduction quantity must be greater than 0.', 400);
+    }
+
     const currentDate = new Date();
 
-    const activeBatches = await tx.batch.findMany({
-      where: {
-        organizationId,
-        medicineId,
-        status: 'ACTIVE',
-        quantity: { gt: 0 },
-        expiryDate: { gt: currentDate },
-      },
-      orderBy: { expiryDate: 'asc' },
-    });
+    // Query active batches with FOR UPDATE row-level lock in PostgreSQL
+    // To prevent concurrent race conditions/overselling during simultaneous sales (TD-03)
+    let activeBatches: Array<{
+      id: string;
+      batchNumber: string;
+      expiryDate: Date;
+      quantity: number;
+      purchasePrice: Prisma.Decimal | number;
+      sellingPrice: Prisma.Decimal | number;
+    }>;
+
+    if (typeof (tx as any).$queryRaw === 'function') {
+      activeBatches = await tx.$queryRaw<
+        Array<{
+          id: string;
+          batchNumber: string;
+          expiryDate: Date;
+          quantity: number;
+          purchasePrice: Prisma.Decimal;
+          sellingPrice: Prisma.Decimal;
+        }>
+      >`
+        SELECT "id", "batchNumber", "expiryDate", "quantity", "purchasePrice", "sellingPrice"
+        FROM "batches"
+        WHERE "organizationId" = ${organizationId}
+          AND "medicineId" = ${medicineId}
+          AND "status"::text = 'ACTIVE'
+          AND "quantity" > 0
+          AND "expiryDate" > ${currentDate}
+        ORDER BY "expiryDate" ASC
+        FOR UPDATE
+      `;
+    } else {
+      activeBatches = await tx.batch.findMany({
+        where: {
+          organizationId,
+          medicineId,
+          status: 'ACTIVE',
+          quantity: { gt: 0 },
+          expiryDate: { gt: currentDate },
+        },
+        orderBy: { expiryDate: 'asc' },
+      });
+    }
+
+    // Fail-fast validation before mutating rows
+    const totalAvailable = activeBatches.reduce((sum, b) => sum + b.quantity, 0);
+    if (totalAvailable < requestedQuantity) {
+      throw new AppError(
+        `Insufficient sellable inventory. Requested: ${requestedQuantity}, Available: ${totalAvailable}.`,
+        400
+      );
+    }
 
     let remainingNeeded = requestedQuantity;
     const allocations: FEFOAllocation[] = [];
@@ -288,19 +343,11 @@ export class InventoryService {
         batchNumber: batch.batchNumber,
         expiryDate: batch.expiryDate,
         quantityToDeduct: takeQty,
-        purchasePrice: batch.purchasePrice,
-        sellingPrice: batch.sellingPrice,
+        purchasePrice: Number(batch.purchasePrice),
+        sellingPrice: Number(batch.sellingPrice),
       });
 
       remainingNeeded -= takeQty;
-    }
-
-    if (remainingNeeded > 0) {
-      const totalAvailable = activeBatches.reduce((sum, b) => sum + b.quantity, 0);
-      throw new AppError(
-        `Insufficient sellable inventory. Requested: ${requestedQuantity}, Available: ${totalAvailable}.`,
-        400
-      );
     }
 
     return allocations;

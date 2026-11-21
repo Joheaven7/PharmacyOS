@@ -24,11 +24,30 @@ export class SaleController {
   static listSales = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const organizationId = req.context.organizationId!;
-      const sales = await SaleService.listSales(organizationId);
+      const hasPagination = ['page', 'limit', 'search', 'paymentMethod', 'startDate', 'endDate'].some(
+        (key) => typeof req.query[key] === 'string'
+      );
+
+      if (!hasPagination) {
+        const sales = await SaleService.listSales(organizationId);
+        res.status(200).json({ status: 'success', data: { sales } });
+        return;
+      }
+
+      const page = Number(req.query.page) || 1;
+      const limit = Number(req.query.limit) || 20;
+      const result = await SaleService.listSales(organizationId, {
+        page,
+        limit,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        paymentMethod: typeof req.query.paymentMethod === 'string' ? req.query.paymentMethod : undefined,
+        startDate: typeof req.query.startDate === 'string' ? req.query.startDate : undefined,
+        endDate: typeof req.query.endDate === 'string' ? req.query.endDate : undefined,
+      });
 
       res.status(200).json({
         status: 'success',
-        data: { sales },
+        data: result,
       });
     } catch (error) {
       next(error);

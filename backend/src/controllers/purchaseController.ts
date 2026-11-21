@@ -6,7 +6,8 @@ export class PurchaseController {
   static listPurchases = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const organizationId = req.context.organizationId!;
-      const purchases = await PurchaseService.listPurchases(organizationId);
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+      const purchases = await PurchaseService.listPurchases(organizationId, status);
 
       res.status(200).json({
         status: 'success',
@@ -39,12 +40,77 @@ export class PurchaseController {
       const userId = req.context.userId!;
 
       const validatedInput = PurchasingValidators.validateCreatePurchase(req.body);
-      const result = await PurchaseService.createAndReceivePurchase(organizationId, userId, validatedInput);
+      const isDraft = req.body.asDraft === true || req.body.status === 'DRAFT' || req.query.status === 'DRAFT';
+
+      if (isDraft) {
+        const result = await PurchaseService.createPurchaseDraft(organizationId, userId, validatedInput);
+        res.status(201).json({
+          status: 'success',
+          message: `Purchase draft '${result.purchase.invoiceNumber}' created successfully.`,
+          data: result,
+        });
+      } else {
+        const result = await PurchaseService.createAndReceivePurchase(organizationId, userId, validatedInput);
+        res.status(201).json({
+          status: 'success',
+          message: `Purchase invoice '${result.purchase.invoiceNumber}' received successfully. Total: $${result.purchase.total}.`,
+          data: result,
+        });
+      }
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static createPurchaseDraft = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+
+      const validatedInput = PurchasingValidators.validateCreatePurchase(req.body);
+      const result = await PurchaseService.createPurchaseDraft(organizationId, userId, validatedInput);
 
       res.status(201).json({
         status: 'success',
-        message: `Purchase invoice '${result.purchase.invoiceNumber}' received successfully. Total: $${result.purchase.total}.`,
+        message: `Purchase draft '${result.purchase.invoiceNumber}' created successfully.`,
         data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static receivePurchase = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+      const { id } = req.params;
+
+      const result = await PurchaseService.receivePurchase(organizationId, userId, id);
+
+      res.status(200).json({
+        status: 'success',
+        message: `Purchase invoice '${result.purchase.invoiceNumber}' received into inventory successfully.`,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static cancelPurchase = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+      const { id } = req.params;
+      const reason = typeof req.body.reason === 'string' ? req.body.reason : undefined;
+
+      const purchase = await PurchaseService.cancelPurchase(organizationId, userId, id, reason);
+
+      res.status(200).json({
+        status: 'success',
+        message: `Purchase invoice '${purchase.invoiceNumber}' cancelled successfully.`,
+        data: { purchase },
       });
     } catch (error) {
       next(error);

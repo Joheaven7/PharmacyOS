@@ -8,6 +8,7 @@ export interface SessionPayload {
   fullName: string;
   roles: string[];
   permissions: string[];
+  sessionId?: string;
 }
 
 export class JWTUtil {

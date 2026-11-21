@@ -58,10 +58,15 @@ export class AuthController {
 
   static logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
+      let token = req.cookies?.[COOKIE_NAME];
+      if (!token && req.headers.authorization?.startsWith('Bearer ')) {
+        token = req.headers.authorization.split(' ')[1];
+      }
+
       if (req.context?.userId && req.context?.organizationId) {
         const ip = req.ip || req.socket.remoteAddress;
         const userAgent = req.headers['user-agent'];
-        await AuthService.recordLogout(req.context.organizationId, req.context.userId, ip, userAgent);
+        await AuthService.recordLogout(req.context.organizationId, req.context.userId, token, ip, userAgent);
       }
 
       res.clearCookie(COOKIE_NAME, getCookieOptions());
@@ -69,6 +74,35 @@ export class AuthController {
       res.status(200).json({
         status: 'success',
         message: 'Logged out successfully.',
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static changePassword = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context?.organizationId;
+      const userId = req.context?.userId;
+      if (!organizationId || !userId) {
+        res.status(401).json({ status: 'error', message: 'Not authenticated' });
+        return;
+      }
+
+      const validatedInput = AuthValidators.validateChangePassword(req.body);
+      let token = req.cookies?.[COOKIE_NAME];
+      if (!token && req.headers.authorization?.startsWith('Bearer ')) {
+        token = req.headers.authorization.split(' ')[1];
+      }
+
+      await AuthService.changePassword(organizationId, userId, validatedInput);
+
+      // Clear cookie since sessions were revoked
+      res.clearCookie(COOKIE_NAME, getCookieOptions());
+
+      res.status(200).json({
+        status: 'success',
+        message: 'Password changed successfully. Please log in again with your new password.',
       });
     } catch (error) {
       next(error);

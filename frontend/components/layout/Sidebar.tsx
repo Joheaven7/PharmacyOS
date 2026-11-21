@@ -15,138 +15,218 @@ import {
   FileText,
   Settings,
   ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
   UploadCloud,
+  LogOut,
+  Cross,
+  ChevronRight,
+  ChevronLeft,
+  X,
+  UserCog,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Badge } from '../ui/Badge';
+import { useAuth } from '@/lib/authContext';
 
 interface NavItem {
   name: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
-  partModule: string;
-  status: 'active' | 'upcoming';
+  requiredPermission?: string;
 }
 
-const navItems: NavItem[] = [
-  { name: 'Dashboard & Analytics', href: '/', icon: LayoutDashboard, partModule: 'Part 10', status: 'active' },
-  { name: 'Pharmacy Settings', href: '/settings', icon: Settings, partModule: 'Part 3', status: 'active' },
-  { name: 'Medicines Catalog', href: '/medicines', icon: Pill, partModule: 'Part 4', status: 'active' },
-  { name: 'Batch Inventory', href: '/inventory', icon: Boxes, partModule: 'Part 5', status: 'active' },
-  { name: 'Purchasing', href: '/purchasing', icon: Truck, partModule: 'Part 6', status: 'active' },
-  { name: 'Point of Sale (POS)', href: '/pos', icon: ShoppingCart, partModule: 'Part 7', status: 'active' },
-  { name: 'Sales History', href: '/sales', icon: FileText, partModule: 'Part 7', status: 'active' },
-  { name: 'Returns & Adjustments', href: '/returns', icon: RotateCcw, partModule: 'Part 8', status: 'active' },
-  { name: 'Expiry & Alerts', href: '/alerts', icon: BellRing, partModule: 'Part 9', status: 'active' },
-  { name: 'Executive Reports', href: '/reports', icon: BarChart3, partModule: 'Part 11', status: 'active' },
-  { name: 'System Audit Logs', href: '/audit', icon: ShieldCheck, partModule: 'Part 11', status: 'active' },
-  { name: 'CSV Data Migration', href: '/import', icon: UploadCloud, partModule: 'Part 12', status: 'active' },
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+const navGroups: NavGroup[] = [
+  {
+    label: 'Operations',
+    items: [
+      { name: 'Dashboard', href: '/', icon: LayoutDashboard },
+      { name: 'Point of Sale', href: '/pos', icon: ShoppingCart, requiredPermission: 'sales.create' },
+      { name: 'Sales History', href: '/sales', icon: FileText, requiredPermission: 'sales.view' },
+      { name: 'Returns', href: '/returns', icon: RotateCcw, requiredPermission: 'sales.return' },
+    ],
+  },
+  {
+    label: 'Catalog & Inventory',
+    items: [
+      { name: 'Medicines', href: '/medicines', icon: Pill, requiredPermission: 'products.view' },
+      { name: 'Inventory', href: '/inventory', icon: Boxes, requiredPermission: 'inventory.view' },
+      { name: 'Alerts', href: '/alerts', icon: BellRing, requiredPermission: 'inventory.view' },
+    ],
+  },
+  {
+    label: 'Purchasing',
+    items: [
+      { name: 'Purchasing', href: '/purchasing', icon: Truck, requiredPermission: 'purchases.view' },
+    ],
+  },
+  {
+    label: 'Management',
+    items: [
+      { name: 'Reports', href: '/reports', icon: BarChart3, requiredPermission: 'reports.view' },
+      { name: 'Audit Logs', href: '/audit', icon: ShieldCheck, requiredPermission: 'settings.manage' },
+      { name: 'Staff Accounts', href: '/users', icon: UserCog, requiredPermission: 'users.view' },
+      { name: 'Data Import', href: '/import', icon: UploadCloud, requiredPermission: 'products.create' },
+      { name: 'Settings', href: '/settings', icon: Settings, requiredPermission: 'settings.view' },
+    ],
+  },
 ];
 
-export const Sidebar: React.FC = () => {
-  const [collapsed, setCollapsed] = useState(false);
-  const pathname = usePathname();
+interface SidebarProps {
+  mobileOpen: boolean;
+  onMobileClose: () => void;
+}
 
-  return (
-    <aside
-      className={cn(
-        'relative flex flex-col h-screen bg-slate-900/90 backdrop-blur-xl border-r border-slate-800/80 transition-all duration-300 z-30 select-none',
-        collapsed ? 'w-20' : 'w-64'
-      )}
-    >
-      {/* Brand Header */}
-      <div className="flex items-center justify-between h-16 px-4 border-b border-slate-800/80">
-        <Link href="/" className="flex items-center gap-3 overflow-hidden">
-          <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-glow shrink-0">
-            <Sparkles className="w-5 h-5 text-emerald-200 animate-pulse" />
+export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onMobileClose }) => {
+  const pathname = usePathname();
+  const { logout, hasPermission, user } = useAuth();
+  const [collapsed, setCollapsed] = useState(false);
+
+  const visibleGroups = navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        if (!item.requiredPermission) return Boolean(user);
+        return Boolean(user) && hasPermission(item.requiredPermission);
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
+
+  const renderContent = (isMobile = false) => (
+    <>
+      <div className="flex items-center justify-between h-16 px-3 border-b border-white/10 shrink-0">
+        <div className="flex items-center gap-3 overflow-hidden">
+          <div className="flex items-center justify-center w-10 h-10 rounded-2xl bg-white/15 backdrop-blur-sm shrink-0">
+            <Cross className="w-5 h-5 text-white" fill="white" />
           </div>
-          {!collapsed && (
-            <div className="flex flex-col">
-              <span className="font-bold text-lg tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-slate-100 to-brand-300">
+          {(isMobile || !collapsed) && (
+            <div className="flex flex-col min-w-0 overflow-hidden">
+              <span className="font-extrabold text-white text-sm tracking-tight leading-tight whitespace-nowrap">
                 PharmacyOS
               </span>
-              <span className="text-[10px] uppercase font-semibold tracking-wider text-brand-400">
+              <span className="text-white/60 text-[10px] font-semibold whitespace-nowrap">
                 Enterprise Core
               </span>
             </div>
           )}
-        </Link>
+        </div>
+
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={onMobileClose}
+            aria-label="Close navigation"
+            className="flex items-center justify-center w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCollapsed(!collapsed)}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            className="flex items-center justify-center w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors shrink-0"
+          >
+            {collapsed
+              ? <ChevronRight className="w-3.5 h-3.5" />
+              : <ChevronLeft className="w-3.5 h-3.5" />}
+          </button>
+        )}
+      </div>
+
+      <nav aria-label="Primary navigation" className="flex-1 flex flex-col gap-3 py-3 px-2 overflow-y-auto overflow-x-hidden">
+        {visibleGroups.map((group) => (
+          <div key={group.label} className="space-y-0.5">
+            {(isMobile || !collapsed) && (
+              <p className="px-3 pb-1 pt-1 text-[10px] font-bold uppercase tracking-widest text-white/45">
+                {group.label}
+              </p>
+            )}
+            {group.items.map((item) => {
+              const isActive = pathname === item.href;
+              const Icon = item.icon;
+
+              return (
+                <Link
+                  key={item.name}
+                  href={item.href}
+                  title={!isMobile && collapsed ? item.name : undefined}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={isMobile ? onMobileClose : undefined}
+                  className={cn(
+                    'group flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                    isActive
+                      ? 'bg-white text-brand-700 shadow-sm'
+                      : 'text-white/70 hover:text-white hover:bg-white/12'
+                  )}
+                >
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {(isMobile || !collapsed) && (
+                    <span className="text-sm font-semibold whitespace-nowrap truncate">
+                      {item.name}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      <div className="px-2 pb-4 border-t border-white/10 pt-2">
         <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          type="button"
+          onClick={() => logout()}
+          title={!isMobile && collapsed ? 'Logout' : undefined}
+          aria-label="Logout"
+          className={cn(
+            'group w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-white/70 hover:text-white hover:bg-white/12 transition-colors overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70'
+          )}
         >
-          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          <LogOut className="w-5 h-5 shrink-0" />
+          {(isMobile || !collapsed) && (
+            <span className="text-sm font-semibold whitespace-nowrap">Logout</span>
+          )}
         </button>
       </div>
+    </>
+  );
 
-      {/* Navigation List */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
-        {!collapsed && (
-          <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Core Modules
-          </div>
+  return (
+    <>
+      <aside
+        className={cn(
+          'relative hidden md:flex flex-col min-h-screen z-30 select-none',
+          'bg-gradient-to-b from-[#2548c7] to-[#1e3a8a]',
+          'shadow-[4px_0_24px_0_rgba(30,58,138,0.18)]',
+          'transition-[width] duration-200 ease-in-out',
+          collapsed ? 'w-[72px]' : 'w-[236px]'
         )}
-        {navItems.map((item) => {
-          const isActive = pathname === item.href;
-          const Icon = item.icon;
+      >
+        {renderContent(false)}
+      </aside>
 
-          return (
-            <Link
-              key={item.name}
-              href={item.href}
-              className={cn(
-                'group flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150',
-                isActive
-                  ? 'bg-gradient-to-r from-brand-600/90 to-brand-700 text-white shadow-glow'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70',
-                item.status === 'upcoming' && 'opacity-60 cursor-not-allowed hover:opacity-100'
-              )}
-              onClick={(e) => {
-                if (item.status === 'upcoming') {
-                  e.preventDefault();
-                }
-              }}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <Icon
-                  className={cn(
-                    'w-5 h-5 shrink-0 transition-transform group-hover:scale-110',
-                    isActive ? 'text-white' : 'text-slate-400 group-hover:text-brand-400'
-                  )}
-                />
-                {!collapsed && <span className="truncate">{item.name}</span>}
-              </div>
-              {!collapsed && item.status === 'upcoming' && (
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-slate-700 text-slate-500">
-                  {item.partModule}
-                </Badge>
-              )}
-            </Link>
-          );
-        })}
-      </div>
-
-      {/* Tenant Context Footprint */}
-      <div className="p-3 border-t border-slate-800/80">
-        <div
-          className={cn(
-            'flex items-center gap-3 p-2.5 rounded-xl bg-slate-850 border border-slate-800 text-xs text-slate-400',
-            collapsed && 'justify-center p-2'
-          )}
-        >
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          {!collapsed && (
-            <div className="flex flex-col min-w-0">
-              <span className="font-semibold text-slate-200 truncate">Multi-Tenant Engine</span>
-              <span className="text-[10px] text-emerald-400">Isolated Row Binding</span>
-            </div>
-          )}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm"
+            onClick={onMobileClose}
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation"
+            className="relative flex h-full w-[280px] max-w-[85vw] flex-col bg-[#1e3a8a] shadow-2xl"
+          >
+            {renderContent(true)}
+          </aside>
         </div>
-      </div>
-    </aside>
+      )}
+    </>
   );
 };

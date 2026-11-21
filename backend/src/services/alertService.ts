@@ -1,9 +1,8 @@
-import { PrismaClient, AlertType, AlertSeverity, AlertStatus } from '@prisma/client';
+import { AlertType, AlertSeverity, AlertStatus } from '@prisma/client';
 import { DEFAULT_ORGANIZATION_SETTINGS } from './organizationService';
 import { AppError } from '../middleware/errorHandler';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 export class AlertService {
   /**

@@ -5,6 +5,11 @@ import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Dialog } from '@/components/ui/Dialog';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 import {
   Truck,
   Plus,
@@ -15,9 +20,7 @@ import {
   Calendar,
   CheckCircle,
   AlertCircle,
-  X,
   Trash2,
-  PackageCheck,
   Eye,
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
@@ -107,11 +110,17 @@ export default function PurchasingPage() {
     },
   ]);
 
+  const [supplierSearch, setSupplierSearch] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'DRAFT' | 'COMPLETED' | 'CANCELLED'>('ALL');
+  const [receiveTarget, setReceiveTarget] = useState<Purchase | null>(null);
 
-  const fetchSuppliers = useCallback(async () => {
+  const fetchSuppliers = useCallback(async (query?: string) => {
     try {
-      const res = await fetch('/api/suppliers');
+      const url = query && query.trim().length > 0
+        ? `/api/suppliers?search=${encodeURIComponent(query.trim())}`
+        : '/api/suppliers';
+      const res = await fetch(url);
       if (res.ok) {
         const json = await res.json();
         setSuppliers(json.data.suppliers);
@@ -119,12 +128,34 @@ export default function PurchasingPage() {
     } catch {
       // Non-blocking
     }
-  }, []);
+  }, [statusFilter]);
+
+  const handleReceivePurchase = async (purchaseId: string) => {
+    setIsSubmitting(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/purchases/${purchaseId}/receive`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMessage({ type: 'error', text: data.message || 'Failed to receive purchase into stock.' });
+      } else {
+        setMessage({ type: 'success', text: data.message || 'Purchase order received into stock successfully!' });
+        fetchPurchases();
+      }
+    } catch (err) {
+      setMessage({ type: 'error', text: err instanceof Error ? err.message : 'Error receiving purchase.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const fetchPurchases = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/purchases');
+      const statusQuery = statusFilter === 'ALL' ? '' : `?status=${statusFilter}`;
+      const res = await fetch(`/api/purchases${statusQuery}`);
       if (res.ok) {
         const json = await res.json();
         setPurchases(json.data.purchases);
@@ -134,11 +165,11 @@ export default function PurchasingPage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [statusFilter]);
 
   const fetchMedicines = useCallback(async () => {
     try {
-      const res = await fetch('/api/medicines?limit=200');
+      const res = await fetch('/api/medicines?page=1&limit=100');
       if (res.ok) {
         const json = await res.json();
         setMedicines(json.data.medicines);
@@ -217,7 +248,7 @@ export default function PurchasingPage() {
     setPurItems(updated);
   };
 
-  const handleSavePurchase = async (e: React.FormEvent) => {
+  const handleSavePurchase = async (e: React.FormEvent, asDraft: boolean = false) => {
     e.preventDefault();
     setIsSubmitting(true);
     setMessage(null);
@@ -232,12 +263,13 @@ export default function PurchasingPage() {
           purchaseDate: purPurchaseDate,
           discount: Number(purDiscount),
           items: purItems,
+          asDraft,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        setMessage({ type: 'error', text: data.message || 'Failed to receive purchase.' });
+        setMessage({ type: 'error', text: data.message || 'Failed to process purchase.' });
       } else {
         setMessage({ type: 'success', text: data.message });
         setShowPurchaseModal(false);
@@ -246,7 +278,7 @@ export default function PurchasingPage() {
         fetchPurchases();
       }
     } catch (err) {
-      setMessage({ type: 'error', text: err instanceof Error ? err.message : 'Error receiving purchase.' });
+      setMessage({ type: 'error', text: err instanceof Error ? err.message : 'Error processing purchase.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -264,33 +296,23 @@ export default function PurchasingPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header & Actions */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">Suppliers & Purchasing</h1>
-            <Badge variant="success">
-              <PackageCheck className="w-3.5 h-3.5 mr-1" /> Stock Receiving Pipeline
-            </Badge>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Supplier management, purchase invoice receiving, batch creation, and inventory updates.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {hasPermission('purchases.create') && (
+      <PageHeader
+        eyebrow="Operations"
+        title="Purchasing"
+        description="Manage suppliers, purchase invoices, batch receiving, and purchase status."
+        actions={
+          hasPermission('purchases.create') ? (
             <>
-              <Button variant="secondary" size="md" onClick={() => setShowSupplierModal(true)}>
-                <Building2 className="w-4 h-4 mr-2" /> Add Supplier
+              <Button variant="outline" size="md" onClick={() => setShowSupplierModal(true)}>
+                <Building2 className="h-4 w-4" /> Add Supplier
               </Button>
               <Button variant="primary" size="md" onClick={() => setShowPurchaseModal(true)}>
-                <Plus className="w-4 h-4 mr-2" /> Receive Purchase Invoice
+                <Plus className="h-4 w-4" /> New Purchase
               </Button>
             </>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       {message && (
         <div
@@ -367,13 +389,35 @@ export default function PurchasingPage() {
         </button>
       </div>
 
+      {activeTab === 'purchases' && (
+        <div className="flex flex-wrap items-center gap-2">
+          {(['ALL', 'DRAFT', 'COMPLETED', 'CANCELLED'] as const).map((status) => (
+            <button
+              type="button"
+              key={status}
+              onClick={() => setStatusFilter(status)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                statusFilter === status
+                  ? 'border-brand-600 bg-brand-600 text-white'
+                  : 'border-[#e2e8f0] bg-white text-[#64748b] hover:border-brand-200'
+              }`}
+            >
+              {status === 'ALL' ? 'All Statuses' : status.charAt(0) + status.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+      )}
+
       {activeTab === 'purchases' ? (
         /* Purchase Invoices Table */
         <Card hoverEffect={false} className="p-0 overflow-hidden">
           {isLoading ? (
-            <div className="p-8 text-center text-slate-400 text-xs">Loading Purchases...</div>
+            <LoadingSkeleton rows={6} />
           ) : purchases.length === 0 ? (
-            <div className="p-10 text-center text-slate-500 text-xs">No purchase invoices received yet.</div>
+            <EmptyState
+              title="No purchase invoices found"
+              description="Create a draft or receive a purchase invoice to see transaction records here."
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-300">
@@ -397,24 +441,39 @@ export default function PurchasingPage() {
                       <td className="p-3.5">{p.items?.length || 0} line item(s)</td>
                       <td className="p-3.5 font-bold font-mono text-emerald-400">{formatCurrency(p.total)}</td>
                       <td className="p-3.5">
-                        <Badge variant="success" className="text-[10px]">
+                        <Badge
+                          variant={p.status === 'COMPLETED' ? 'success' : p.status === 'DRAFT' ? 'warning' : 'danger'}
+                          className="text-[10px]"
+                        >
                           {p.status}
                         </Badge>
                       </td>
                       <td className="p-3.5 text-right pr-5">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={async () => {
-                            const res = await fetch(`/api/purchases/${p.id}`);
-                            if (res.ok) {
-                              const json = await res.json();
-                              setSelectedPurchase(json.data.purchase);
-                            }
-                          }}
-                        >
-                          <Eye className="w-3.5 h-3.5 mr-1" /> View Details
-                        </Button>
+                        <div className="flex items-center justify-end gap-2">
+                          {p.status === 'DRAFT' && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={isSubmitting}
+                              onClick={() => setReceiveTarget(p)}
+                            >
+                              Receive Stock
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={async () => {
+                              const res = await fetch(`/api/purchases/${p.id}`);
+                              if (res.ok) {
+                                const json = await res.json();
+                                setSelectedPurchase(json.data.purchase);
+                              }
+                            }}
+                          >
+                            <Eye className="w-3.5 h-3.5 mr-1" /> View Details
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -425,39 +484,60 @@ export default function PurchasingPage() {
         </Card>
       ) : (
         /* Suppliers Directory Grid */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {suppliers.map((s) => (
-            <Card key={s.id} hoverEffect>
-              <div className="space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <div className="font-bold text-slate-100 text-sm">{s.name}</div>
-                  <Badge variant="success" className="text-[10px]">
-                    Active Supplier
-                  </Badge>
-                </div>
-                <div className="space-y-1 text-xs text-slate-400">
-                  {s.contactPerson && <div>Contact: {s.contactPerson}</div>}
-                  {s.phone && <div>Phone: {s.phone}</div>}
-                  {s.email && <div>Email: {s.email}</div>}
-                  {s.address && <div className="truncate">Address: {s.address}</div>}
-                </div>
-              </div>
-            </Card>
-          ))}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <input
+              type="text"
+              value={supplierSearch}
+              onChange={(e) => {
+                setSupplierSearch(e.target.value);
+                fetchSuppliers(e.target.value);
+              }}
+              placeholder="Search suppliers by name, contact, phone, or email..."
+              className="w-full max-w-sm px-3.5 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500"
+            />
+          </div>
+          {suppliers.length === 0 ? (
+            <EmptyState
+              title="No suppliers found"
+              description={supplierSearch
+                ? 'Try a different supplier name, phone, contact, or email.'
+                : 'Add your first supplier to begin creating purchase invoices.'}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {suppliers.map((s) => (
+                <Card key={s.id} hoverEffect>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                      <div className="font-bold text-slate-100 text-sm">{s.name}</div>
+                      <Badge variant="success" className="text-[10px]">
+                        Active Supplier
+                      </Badge>
+                    </div>
+                    <div className="space-y-1 text-xs text-slate-400">
+                      {s.contactPerson && <div>Contact: {s.contactPerson}</div>}
+                      {s.phone && <div>Phone: {s.phone}</div>}
+                      {s.email && <div>Email: {s.email}</div>}
+                      {s.address && <div className="truncate">Address: {s.address}</div>}
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {/* Supplier Modal */}
       {showSupplierModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-100">Add Pharmaceutical Supplier</h3>
-              <button onClick={() => setShowSupplierModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title="Add Supplier"
+          description="Register a pharmaceutical supplier for purchasing."
+          onClose={() => setShowSupplierModal(false)}
+          size="sm"
+        >
             <form onSubmit={handleSaveSupplier} className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-300">Supplier Name *</label>
@@ -525,21 +605,18 @@ export default function PurchasingPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Receive Purchase Invoice Modal */}
       {showPurchaseModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-3xl bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-100">Receive Purchase Invoice</h3>
-              <button onClick={() => setShowPurchaseModal(false)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title="Create Purchase"
+          description="Create a draft or receive an invoice and its batches."
+          onClose={() => setShowPurchaseModal(false)}
+          size="lg"
+        >
             <form onSubmit={handleSavePurchase} className="space-y-4">
               <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
@@ -713,31 +790,32 @@ export default function PurchasingPage() {
                 <Button variant="ghost" size="sm" type="button" onClick={() => setShowPurchaseModal(false)}>
                   Cancel
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={(e) => handleSavePurchase(e, true)}
+                >
+                  Save as Draft (No Stock Change)
+                </Button>
                 <Button variant="primary" size="sm" type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? 'Processing Purchase & Stock...' : 'Complete & Receive Invoice'}
+                  {isSubmitting ? 'Processing Purchase & Stock...' : 'Receive Immediately'}
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Invoice Detail Modal */}
       {selectedPurchase && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-full max-w-xl bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-100">
-                  Invoice {selectedPurchase.invoiceNumber}
-                </h3>
-                <p className="text-xs text-slate-400">Supplier: {selectedPurchase.supplier?.name}</p>
-              </div>
-              <button onClick={() => setSelectedPurchase(null)} className="text-slate-500 hover:text-slate-300">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <Dialog
+          open
+          title={`Invoice ${selectedPurchase.invoiceNumber}`}
+          description={`Supplier: ${selectedPurchase.supplier?.name || 'Unknown'}`}
+          onClose={() => setSelectedPurchase(null)}
+          size="lg"
+        >
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800">
                 <div>Date: {new Date(selectedPurchase.purchaseDate).toLocaleDateString()}</div>
@@ -767,9 +845,24 @@ export default function PurchasingPage() {
                 <span className="text-emerald-400">{formatCurrency(selectedPurchase.total)}</span>
               </div>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
+
+      <ConfirmDialog
+        open={Boolean(receiveTarget)}
+        title="Receive purchase into inventory"
+        description={receiveTarget
+          ? `Receive invoice '${receiveTarget.invoiceNumber}' from ${receiveTarget.supplier?.name || 'the supplier'}? This will create inventory batches and stock movements.`
+          : ''}
+        confirmLabel="Receive Purchase"
+        isConfirming={isSubmitting}
+        onCancel={() => setReceiveTarget(null)}
+        onConfirm={async () => {
+          if (!receiveTarget) return;
+          await handleReceivePurchase(receiveTarget.id);
+          setReceiveTarget(null);
+        }}
+      />
     </div>
   );
 }

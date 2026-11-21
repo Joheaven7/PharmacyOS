@@ -9,24 +9,24 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', children, ...props }, ref) => {
     const variants = {
-      primary: 'bg-brand-600 hover:bg-brand-500 text-white shadow-glow hover:shadow-brand-500/25 border-brand-500/30',
-      secondary: 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700',
-      outline: 'bg-transparent hover:bg-slate-800/80 text-slate-200 border-slate-700',
-      ghost: 'bg-transparent hover:bg-slate-800 text-slate-300 hover:text-slate-100 border-transparent',
-      danger: 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500/30',
+      primary:   'bg-brand-600 hover:bg-brand-700 text-white shadow-glow border-transparent',
+      secondary: 'bg-[#f0f4ff] hover:bg-[#e0e9ff] text-brand-700 border-[#bfdbfe]',
+      outline:   'bg-transparent hover:bg-[#f0f4ff] text-[#1a1f36] border-[#e2e8f0]',
+      ghost:     'bg-transparent hover:bg-[#f0f4ff] text-[#64748b] hover:text-brand-600 border-transparent',
+      danger:    'bg-rose-600 hover:bg-rose-700 text-white border-transparent',
     };
 
     const sizes = {
-      sm: 'px-3 py-1.5 text-xs font-medium rounded-lg',
-      md: 'px-4 py-2 text-sm font-medium rounded-xl',
-      lg: 'px-5 py-2.5 text-base font-semibold rounded-xl',
+      sm: 'px-3 py-1.5 text-xs font-semibold rounded-xl',
+      md: 'px-4 py-2 text-sm font-semibold rounded-2xl',
+      lg: 'px-5 py-2.5 text-base font-semibold rounded-2xl',
     };
 
     return (
       <button
         ref={ref}
         className={cn(
-          'inline-flex items-center justify-center gap-2 border transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
+          'inline-flex items-center justify-center gap-2 border transition-all duration-150 active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
           variants[variant],
           sizes[size],
           className

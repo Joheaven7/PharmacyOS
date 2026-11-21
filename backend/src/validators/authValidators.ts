@@ -13,6 +13,12 @@ export interface RegisterOwnerInput {
 export interface LoginInput {
   emailOrUsername: string;
   password: string;
+  organizationId?: string;
+}
+
+export interface ChangePasswordInput {
+  currentPassword: string;
+  newPassword: string;
 }
 
 export class AuthValidators {
@@ -47,7 +53,7 @@ export class AuthValidators {
   }
 
   static validateLogin(body: Record<string, unknown>): LoginInput {
-    const { emailOrUsername, password } = body;
+    const { emailOrUsername, password, organizationId } = body;
 
     if (!emailOrUsername || typeof emailOrUsername !== 'string' || emailOrUsername.trim().length === 0) {
       throw new AppError('Email or username is required.', 400);
@@ -59,6 +65,23 @@ export class AuthValidators {
     return {
       emailOrUsername: emailOrUsername.trim().toLowerCase(),
       password,
+      organizationId: organizationId && typeof organizationId === 'string' ? organizationId.trim() : undefined,
+    };
+  }
+
+  static validateChangePassword(body: Record<string, unknown>): ChangePasswordInput {
+    const { currentPassword, newPassword } = body;
+
+    if (!currentPassword || typeof currentPassword !== 'string' || currentPassword.length === 0) {
+      throw new AppError('Current password is required.', 400);
+    }
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.length === 0) {
+      throw new AppError('New password is required.', 400);
+    }
+
+    return {
+      currentPassword,
+      newPassword,
     };
   }
 }

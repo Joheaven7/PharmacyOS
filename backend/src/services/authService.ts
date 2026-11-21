@@ -1,11 +1,9 @@
-import { PrismaClient } from '@prisma/client';
 import { PasswordUtil } from '../utils/password';
 import { JWTUtil, SessionPayload } from '../utils/jwt';
 import { AppError } from '../middleware/errorHandler';
-import { RegisterOwnerInput, LoginInput } from '../validators/authValidators';
+import { RegisterOwnerInput, LoginInput, ChangePasswordInput } from '../validators/authValidators';
 import { logger } from '../utils/logger';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 // System default roles & initial permission sets
 const DEFAULT_PERMISSIONS = [
@@ -153,6 +151,19 @@ export class AuthService {
 
     const token = JWTUtil.generateToken(sessionPayload);
 
+    // Track active server-side session (TD-04)
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await prisma.session.create({
+      data: {
+        organizationId: result.org.id,
+        userId: result.user.id,
+        token,
+        ipAddress,
+        userAgent,
+        expiresAt,
+      },
+    });
+
     logger.info(`Pharmacy Owner registered successfully: ${result.user.email} (${result.org.name})`);
 
     return {
@@ -171,10 +182,17 @@ export class AuthService {
   }
 
   static async login(input: LoginInput, ipAddress?: string, userAgent?: string) {
-    const user = await prisma.user.findFirst({
-      where: {
-        OR: [{ email: input.emailOrUsername }, { username: input.emailOrUsername }],
-      },
+    const whereClause: any = {
+      OR: [{ email: input.emailOrUsername }, { username: input.emailOrUsername }],
+    };
+
+    // Tenant scoping (TD-05)
+    if (input.organizationId) {
+      whereClause.organizationId = input.organizationId;
+    }
+
+    const candidateUsers = await prisma.user.findMany({
+      where: whereClause,
       include: {
         organization: true,
         userRoles: {
@@ -193,32 +211,59 @@ export class AuthService {
       },
     });
 
-    if (!user) {
+    if (candidateUsers.length === 0) {
       logger.warn(`Failed login attempt for identifier: ${input.emailOrUsername}`);
       throw new AppError('Invalid credentials.', 401);
     }
 
-    if (user.status !== 'ACTIVE') {
-      throw new AppError('Account is inactive or suspended. Please contact administrator.', 403);
-    }
+    let user = candidateUsers[0];
 
-    const isPasswordValid = await PasswordUtil.compare(input.password, user.passwordHash);
-    if (!isPasswordValid) {
-      await prisma.auditLog.create({
-        data: {
-          organizationId: user.organizationId,
-          userId: user.id,
-          action: 'LOGIN_FAILED',
-          entity: 'User',
-          entityId: user.id,
-          metadata: { identifier: input.emailOrUsername, reason: 'Invalid password' },
-          ipAddress,
-          userAgent,
-        },
-      });
+    // If multiple candidate users exist across different organizations, disambiguate
+    if (candidateUsers.length > 1) {
+      const activeCandidates = candidateUsers.filter((u) => u.status === 'ACTIVE');
+      const passwordMatchingCandidates: typeof candidateUsers = [];
 
-      logger.warn(`Failed login (wrong password) for user: ${user.email}`);
-      throw new AppError('Invalid credentials.', 401);
+      for (const candidate of activeCandidates) {
+        const match = await PasswordUtil.compare(input.password, candidate.passwordHash);
+        if (match) {
+          passwordMatchingCandidates.push(candidate);
+        }
+      }
+
+      if (passwordMatchingCandidates.length === 1) {
+        user = passwordMatchingCandidates[0];
+      } else if (passwordMatchingCandidates.length > 1) {
+        throw new AppError(
+          'Multiple pharmacy accounts match your credentials. Please specify your Organization ID during login.',
+          400
+        );
+      } else {
+        logger.warn(`Failed login (wrong password) for identifier: ${input.emailOrUsername}`);
+        throw new AppError('Invalid credentials.', 401);
+      }
+    } else {
+      if (user.status !== 'ACTIVE') {
+        throw new AppError('Account is inactive or suspended. Please contact administrator.', 403);
+      }
+
+      const isPasswordValid = await PasswordUtil.compare(input.password, user.passwordHash);
+      if (!isPasswordValid) {
+        await prisma.auditLog.create({
+          data: {
+            organizationId: user.organizationId,
+            userId: user.id,
+            action: 'LOGIN_FAILED',
+            entity: 'User',
+            entityId: user.id,
+            metadata: { identifier: input.emailOrUsername, reason: 'Invalid password' },
+            ipAddress,
+            userAgent,
+          },
+        });
+
+        logger.warn(`Failed login (wrong password) for user: ${user.email}`);
+        throw new AppError('Invalid credentials.', 401);
+      }
     }
 
     // Extract roles and fine-grained permissions
@@ -264,6 +309,19 @@ export class AuthService {
 
     const token = JWTUtil.generateToken(sessionPayload);
 
+    // Track active server-side session (TD-04)
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await prisma.session.create({
+      data: {
+        organizationId: user.organizationId,
+        userId: user.id,
+        token,
+        ipAddress,
+        userAgent,
+        expiresAt,
+      },
+    });
+
     logger.info(`User logged in successfully: ${user.email} [Org: ${user.organization.name}]`);
 
     return {
@@ -279,6 +337,60 @@ export class AuthService {
       },
       token,
     };
+  }
+
+  static async changePassword(
+    organizationId: string,
+    userId: string,
+    input: ChangePasswordInput
+  ) {
+    const strength = PasswordUtil.validateStrength(input.newPassword);
+    if (!strength.valid) {
+      throw new AppError(strength.message || 'Password does not meet security requirements.', 400);
+    }
+
+    const user = await prisma.user.findFirst({
+      where: { id: userId, organizationId },
+    });
+
+    if (!user) {
+      throw new AppError('User not found.', 404);
+    }
+
+    const isCurrentValid = await PasswordUtil.compare(input.currentPassword, user.passwordHash);
+    if (!isCurrentValid) {
+      throw new AppError('Current password is incorrect.', 400);
+    }
+
+    const newHash = await PasswordUtil.hash(input.newPassword);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: newHash },
+    });
+
+    // Invalidate existing active sessions for this user (enforces re-login across all devices)
+    await prisma.session.updateMany({
+      where: {
+        userId: user.id,
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date() },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        organizationId,
+        userId,
+        action: 'PASSWORD_CHANGED',
+        entity: 'User',
+        entityId: user.id,
+      },
+    });
+
+    logger.info(`Password changed for user ${user.email} in organization ${organizationId}`);
+
+    return { success: true };
   }
 
   static async getCurrentUser(userId: string) {
@@ -328,7 +440,20 @@ export class AuthService {
     };
   }
 
-  static async recordLogout(organizationId: string, userId: string, ipAddress?: string, userAgent?: string) {
+  static async recordLogout(
+    organizationId: string,
+    userId: string,
+    token?: string,
+    ipAddress?: string,
+    userAgent?: string
+  ) {
+    if (token) {
+      await prisma.session.updateMany({
+        where: { token, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+
     await prisma.auditLog.create({
       data: {
         organizationId,

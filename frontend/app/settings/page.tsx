@@ -5,6 +5,8 @@ import { useAuth } from '@/lib/authContext';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { Building2, Save, CheckCircle, AlertCircle, ShieldCheck, DollarSign, Globe, Sliders, FileText } from 'lucide-react';
 
 interface OrganizationData {
@@ -90,6 +92,14 @@ export default function SettingsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lowStockThreshold < 0 || expiryWarningDays < 0 || criticalExpiryDays < 0) {
+      setMessage({ type: 'error', text: 'Operational threshold values cannot be negative.' });
+      return;
+    }
+    if (criticalExpiryDays > expiryWarningDays) {
+      setMessage({ type: 'error', text: 'Critical expiry days cannot exceed expiry warning days.' });
+      return;
+    }
     setMessage(null);
     setIsSaving(true);
 
@@ -135,32 +145,40 @@ export default function SettingsPage() {
   const isEditable = hasRole('OWNER', 'MANAGER');
 
   if (isLoading) {
-    return <div className="p-8 text-center text-slate-400">Loading Pharmacy Settings...</div>;
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Management"
+          title="Organization Settings"
+          description="Loading the pharmacy profile and operational configuration."
+        />
+        <Card hoverEffect={false}>
+          <LoadingSkeleton rows={8} />
+        </Card>
+      </div>
+    );
   }
 
   return (
     <form onSubmit={handleSave} className="space-y-6">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">Pharmacy Organization Settings</h1>
+      <PageHeader
+        eyebrow="Management"
+        title="Organization Settings"
+        description="Manage pharmacy profile, operational thresholds, currency, timezone, and receipt text."
+        actions={
+          <>
             <Badge variant="success">
-              <ShieldCheck className="w-3.5 h-3.5" /> Tenant Isolated
+              <ShieldCheck className="mr-1 h-3.5 w-3.5" /> Tenant Isolated
             </Badge>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Manage pharmacy profile, operational warning thresholds, currency, and receipt headers.
-          </p>
-        </div>
-
-        {isEditable && (
+            {isEditable && (
           <Button variant="primary" size="md" type="submit" disabled={isSaving}>
             <Save className="w-4 h-4 mr-2" />
             {isSaving ? 'Saving Changes...' : 'Save Settings'}
           </Button>
-        )}
-      </div>
+            )}
+          </>
+        }
+      />
 
       {message && (
         <div
@@ -286,9 +304,10 @@ export default function SettingsPage() {
                 <input
                   type="text"
                   disabled={!isEditable}
+                  maxLength={3}
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
-                  placeholder="USD, ETB, EUR"
+                  placeholder="USD"
                   className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-800 rounded-xl text-slate-100 focus:outline-none focus:border-brand-500 disabled:opacity-60"
                 />
               </div>
@@ -313,6 +332,7 @@ export default function SettingsPage() {
                 <label className="text-[11px] font-semibold text-slate-300">Low Stock Min</label>
                 <input
                   type="number"
+                  min={0}
                   disabled={!isEditable}
                   value={lowStockThreshold}
                   onChange={(e) => setLowStockThreshold(Number(e.target.value))}
