@@ -7,7 +7,9 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed:demo": "ts-node src/seed/runDemoSeed.ts",
+    "bootstrap:super-admin": "ts-node src/seed/runBootstrapSuperAdmin.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.10.0",

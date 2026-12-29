@@ -24,6 +24,12 @@ export const Dialog: React.FC<DialogProps> = ({
   className,
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+
+  // Keep latest onClose callback without re-triggering the focus/lock effect on every keystroke
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -31,18 +37,33 @@ export const Dialog: React.FC<DialogProps> = ({
     const previousOverflow = document.body.style.overflow;
     const previousActiveElement = document.activeElement as HTMLElement | null;
     document.body.style.overflow = 'hidden';
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') onCloseRef.current();
     };
+
     window.addEventListener('keydown', handleKeyDown);
-    requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus());
+    const frameId = requestAnimationFrame(() => {
+      // Focus the first enabled form field inside the dialog; fall back to the first focusable control
+      const target =
+        panelRef.current?.querySelector<HTMLElement>(
+          'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])'
+        ) ??
+        panelRef.current?.querySelector<HTMLElement>(
+          'button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+      target?.focus();
+    });
 
     return () => {
+      cancelAnimationFrame(frameId);
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
-      requestAnimationFrame(() => previousActiveElement?.focus());
+      if (previousActiveElement && document.contains(previousActiveElement)) {
+        requestAnimationFrame(() => previousActiveElement.focus());
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

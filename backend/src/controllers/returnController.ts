@@ -70,4 +70,22 @@ export class ReturnController {
       next(error);
     }
   };
+
+  static supplierReturn = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+
+      const validatedInput = ReturnsValidators.validateSupplierReturn(req.body);
+      const result = await ReturnService.processSupplierReturn(organizationId, userId, validatedInput);
+
+      res.status(200).json({
+        status: 'success',
+        message: `Returned ${validatedInput.quantity} unit(s) of batch ${result.batch.batchNumber} to ${result.supplier.name}.`,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

@@ -15,15 +15,22 @@ const pageTitles: Record<string, { title: string; section: string }> = {
   '/': { title: 'Dashboard', section: 'Overview' },
   '/medicines': { title: 'Medicines', section: 'Catalog' },
   '/inventory': { title: 'Inventory', section: 'Catalog & Stock' },
+  '/expiry': { title: 'Expiry Management', section: 'Catalog & Stock' },
   '/pos': { title: 'Point of Sale', section: 'Operations' },
-  '/purchasing': { title: 'Purchasing', section: 'Operations' },
+  '/purchasing': { title: 'Purchasing', section: 'Procurement' },
+  '/suppliers': { title: 'Suppliers', section: 'Procurement' },
   '/sales': { title: 'Sales History', section: 'Operations' },
   '/returns': { title: 'Returns', section: 'Operations' },
   '/alerts': { title: 'Alerts', section: 'Inventory' },
   '/reports': { title: 'Reports', section: 'Management' },
+  '/finance': { title: 'Finance', section: 'Management' },
   '/audit': { title: 'Audit Logs', section: 'Management' },
+  '/users': { title: 'Staff & Permissions', section: 'Management' },
   '/import': { title: 'Data Import', section: 'Management' },
   '/settings': { title: 'Settings', section: 'Management' },
+  '/platform': { title: 'Platform Admin', section: 'Global Control' },
+  '/super-admin/pharmacies': { title: 'Pharmacy Management', section: 'Super Admin' },
+  '/super-admin/pharmacies/requests': { title: 'Registration Requests', section: 'Super Admin' },
 };
 
 export const TopNav: React.FC<TopNavProps> = ({ onMenuToggle }) => {
@@ -38,6 +45,11 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenuToggle }) => {
 
   useEffect(() => {
     fetchHealthStatus().then(setHealth);
+
+    if (!user || !hasPermission('inventory.view')) {
+      setAlertCount(0);
+      return;
+    }
 
     const fetchAlertSummary = async () => {
       try {
@@ -54,7 +66,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenuToggle }) => {
     fetchAlertSummary();
     const interval = setInterval(fetchAlertSummary, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [user, hasPermission]);
 
   useEffect(() => {
     setProfileOpen(false);
@@ -85,8 +97,10 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenuToggle }) => {
   };
 
   const getPrimaryRole = () => {
-    if (!user?.roles || user.roles.length === 0) return 'Staff';
-    return user.roles[0];
+    if (user?.roles && user.roles.length > 0) return user.roles[0];
+    if (user?.platformRole === 'PLATFORM_SUPER_ADMIN') return 'Super Admin';
+    if (user?.platformRole === 'PLATFORM_SUPPORT') return 'Platform Support';
+    return 'Staff';
   };
 
   const initials = user?.fullName
@@ -101,7 +115,7 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenuToggle }) => {
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-[#e2e8f0] bg-white px-3 sm:px-5 lg:px-6">
+    <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-[#e5ebe8] bg-white px-3 sm:px-5 lg:px-6">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
@@ -137,19 +151,21 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenuToggle }) => {
           <span>{!health ? 'Checking…' : health.status === 'ok' ? 'API Online' : 'API Degraded'}</span>
         </div>
 
-        <Link
-          href="/alerts"
-          id="topnav-alerts"
-          aria-label={`Alerts${alertCount > 0 ? `, ${alertCount} unresolved` : ''}`}
-          className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#e2e8f0] bg-[#f8faff] text-[#64748b] hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
-        >
-          <Bell className="h-4 w-4" />
-          {alertCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
-              {alertCount}
-            </span>
-          )}
-        </Link>
+        {hasPermission('inventory.view') && (
+          <Link
+            href="/alerts"
+            id="topnav-alerts"
+            aria-label={`Alerts${alertCount > 0 ? `, ${alertCount} unresolved` : ''}`}
+            className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#e2e8f0] bg-[#f8faff] text-[#64748b] hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
+          >
+            <Bell className="h-4 w-4" />
+            {alertCount > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                {alertCount}
+              </span>
+            )}
+          </Link>
+        )}
 
         <div ref={profileRef} className="relative border-l border-[#e2e8f0] pl-2 sm:pl-3">
           <button
@@ -159,9 +175,9 @@ export const TopNav: React.FC<TopNavProps> = ({ onMenuToggle }) => {
             aria-haspopup="menu"
             className="flex items-center gap-2 rounded-xl py-1 pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">
-              {initials}
-            </div>
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-forest-800 text-xs font-bold text-white">
+          {initials}
+        </div>
             <div className="hidden flex-col text-xs lg:flex">
               <span className="max-w-[120px] truncate font-semibold text-[#1a1f36]">{user?.fullName || 'User'}</span>
               <span className="text-[#94a3b8]">{user?.organizationName || 'Pharmacy'} · {getPrimaryRole()}</span>

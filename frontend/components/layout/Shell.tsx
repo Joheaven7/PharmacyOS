@@ -7,22 +7,38 @@ import { QueryProvider } from '@/components/providers/QueryProvider';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
 import { Loader2 } from 'lucide-react';
+import { setDefaultCurrency } from '@/lib/utils';
 
 function AuthenticatedShell({ children }: { children: React.ReactNode }) {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, hasPermission } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
 
+  const isPublicRoute = pathname === '/login' || pathname === '/register-pharmacy';
+
   useEffect(() => {
-    if (!isLoading && !user && pathname !== '/login') {
+    if (!isLoading && !user && !isPublicRoute) {
       router.push('/login');
     }
-  }, [isLoading, user, pathname, router]);
+  }, [isLoading, user, isPublicRoute, router]);
 
   useEffect(() => {
     setMobileNavigationOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!user || !hasPermission('settings.view')) return;
+    fetch('/api/organization/profile')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        const currency = json?.data?.organization?.currency;
+        if (currency) setDefaultCurrency(currency);
+      })
+      .catch(() => {
+        // Non-blocking fallback to default currency
+      });
+  }, [user, hasPermission]);
 
   useEffect(() => {
     if (!mobileNavigationOpen) return;
@@ -40,14 +56,14 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
     };
   }, [mobileNavigationOpen]);
 
-  if (pathname === '/login') {
+  if (isPublicRoute) {
     return <>{children}</>;
   }
 
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-[#f0f4ff] text-[#64748b] space-y-3">
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 flex items-center justify-center shadow-glow">
+      <div className="flex flex-col items-center justify-center h-screen bg-[#f4f6f5] text-[#64748b] space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0d7a5f] to-[#06322b] flex items-center justify-center shadow-glow">
           <Loader2 className="w-6 h-6 text-white animate-spin" />
         </div>
         <span className="text-sm font-medium text-[#64748b]">Loading PharmacyOS...</span>
@@ -60,7 +76,7 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#f0f4ff]">
+    <div className="flex h-screen overflow-hidden bg-[#f4f6f5]">
       <a
         href="#main-content"
         className="sr-only fixed left-4 top-3 z-[100] rounded-xl bg-white px-4 py-2 text-sm font-semibold text-brand-700 shadow-card focus:not-sr-only"

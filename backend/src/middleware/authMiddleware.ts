@@ -13,6 +13,7 @@ export interface AuthenticatedUser {
   fullName: string;
   roles: string[];
   permissions: string[];
+  platformRole: 'NONE' | 'PLATFORM_SUPER_ADMIN' | 'PLATFORM_SUPPORT';
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -52,6 +53,22 @@ export const requireAuth = async (req: Request, _res: Response, next: NextFuncti
       return next(new AppError('Account is inactive or suspended. Access denied.', 403));
     }
 
+    // Always read live platformRole from DB so revocations/demotions take effect immediately
+    let platformRole: 'NONE' | 'PLATFORM_SUPER_ADMIN' | 'PLATFORM_SUPPORT' = 'NONE';
+    try {
+      const rows = await prisma.$queryRaw<Array<{ platformRole: string }>>`
+        SELECT "platformRole"::text AS "platformRole"
+        FROM "users"
+        WHERE "id" = ${payload.userId}
+        LIMIT 1
+      `;
+      if (rows[0]?.platformRole === 'PLATFORM_SUPER_ADMIN' || rows[0]?.platformRole === 'PLATFORM_SUPPORT') {
+        platformRole = rows[0].platformRole;
+      }
+    } catch {
+      platformRole = 'NONE';
+    }
+
     const authUser: AuthenticatedUser = {
       id: payload.userId,
       userId: payload.userId,
@@ -60,12 +77,14 @@ export const requireAuth = async (req: Request, _res: Response, next: NextFuncti
       fullName: payload.fullName,
       roles: payload.roles || [],
       permissions: payload.permissions || [],
+      platformRole,
     };
 
     req.context.userId = payload.userId;
     req.context.organizationId = payload.organizationId;
     req.context.roles = payload.roles || [];
     req.context.permissions = payload.permissions || [];
+    req.context.platformRole = platformRole;
     req.context.user = authUser;
     (req as any).user = authUser;
 
@@ -108,6 +127,25 @@ export const requirePermission = (...allowedPermissions: string[]) => {
 
     if (!hasPermission) {
       return next(new AppError(`Access denied. Missing required permission: ${allowedPermissions.join(', ')}`, 403));
+    }
+
+    next();
+  };
+};
+
+/**
+ * Strict Platform-Level Authorization Boundary.
+ * Pharmacy roles (including OWNER) have platformRole = 'NONE' and are ALWAYS denied.
+ */
+export const requirePlatformRole = (...allowedPlatformRoles: Array<'PLATFORM_SUPER_ADMIN' | 'PLATFORM_SUPPORT'>) => {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.context.user) {
+      return next(new AppError('Authentication required.', 401));
+    }
+
+    const currentPlatformRole = req.context.platformRole || 'NONE';
+    if (!allowedPlatformRoles.includes(currentPlatformRole as 'PLATFORM_SUPER_ADMIN' | 'PLATFORM_SUPPORT')) {
+      return next(new AppError('Forbidden: Platform administrator privileges required.', 403));
     }
 
     next();

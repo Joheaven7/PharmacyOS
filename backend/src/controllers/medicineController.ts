@@ -35,6 +35,39 @@ export class MedicineController {
     }
   };
 
+  static updateCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const { id } = req.params;
+      const validatedInput = MedicineValidators.validateUpdateCategory(req.body);
+      const category = await MedicineService.updateCategory(organizationId, id, validatedInput);
+
+      res.status(200).json({
+        status: 'success',
+        message: `Category '${category.name}' updated successfully.`,
+        data: { category },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static deleteCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const { id } = req.params;
+      const result = await MedicineService.deleteCategory(organizationId, id);
+
+      res.status(200).json({
+        status: 'success',
+        message: `Category '${result.name}' deleted successfully.`,
+        data: { category: result },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   // Medicines
   static listMedicines = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

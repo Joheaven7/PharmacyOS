@@ -108,7 +108,17 @@ export const DashboardPlaceholder: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const isPlatformAdmin =
+    user?.platformRole === 'PLATFORM_SUPER_ADMIN' ||
+    user?.platformRole === 'PLATFORM_SUPPORT';
+  const canViewReports = hasPermission('reports.view');
+
   const fetchAnalytics = useCallback(async () => {
+    if (!canViewReports) {
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
     setIsLoading(true);
     setError(null);
     try {
@@ -127,9 +137,46 @@ export const DashboardPlaceholder: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [period]);
+  }, [period, canViewReports]);
 
   useEffect(() => { fetchAnalytics(); }, [fetchAnalytics]);
+
+  if (isPlatformAdmin && !canViewReports) {
+    return (
+      <div className="space-y-5">
+        <div className="relative overflow-hidden rounded-3xl bg-hero-gradient p-6 sm:p-8 text-white shadow-card on-dark-surface">
+          <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-teal-300/20 blur-2xl pointer-events-none" />
+          <div className="relative z-10 flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-semibold text-emerald-50 border border-white/15">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#d9f99d]" />
+                {user?.platformRole === 'PLATFORM_SUPER_ADMIN' ? 'Platform Super Admin' : 'Platform Support'} · Global Workspace
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                Welcome back, {user?.fullName?.split(' ')[0] || 'Admin'}
+              </h1>
+              <p className="text-xs sm:text-sm text-emerald-50/85 max-w-xl">
+                This account manages the PharmacyOS platform globally rather than an individual pharmacy counter. Open the Platform Admin console or Pharmacy Management to continue.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link href="/platform">
+                <Button size="md" className="!bg-[#d9f99d] hover:!bg-[#bef264] !text-[#06322b] !border-transparent shadow-sm">
+                  Platform Admin
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </Link>
+              <Link href="/super-admin/pharmacies">
+                <Button size="md" variant="outline" className="!bg-white/15 hover:!bg-white/25 !text-white !border-white/20">
+                  Manage Pharmacies
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const revenue    = overview?.sales?.revenue ?? 0;
   const profit     = overview?.profit?.grossProfit ?? 0;
@@ -149,31 +196,51 @@ export const DashboardPlaceholder: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        eyebrow={user?.organizationName || 'Pharmacy workspace'}
-        title="Dashboard"
-        description="Operational sales and inventory overview"
-        actions={
-          hasPermission('sales.create') ? (
-            <Link href="/pos" id="dashboard-open-pos">
-              <Button size="md">
-                <ShoppingCart className="h-4 w-4" />
-                Open POS
-              </Button>
-            </Link>
-          ) : undefined
-        }
-      />
+      {/* ─── Hero Welcome Banner (Forest Green & Teal Reference) ──── */}
+      <div className="relative overflow-hidden rounded-3xl bg-hero-gradient p-6 sm:p-7 text-white shadow-card on-dark-surface">
+        <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-teal-300/20 blur-2xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-semibold text-emerald-50 border border-white/15">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#d9f99d]" />
+              {user?.organizationName || 'Pharmacy workspace'} · Live Operations
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+              Welcome back, {user?.fullName?.split(' ')[0] || 'Team'}
+            </h1>
+            <p className="text-xs sm:text-sm text-emerald-50/80 max-w-xl">
+              Monitor sales revenue, actual batch-cost profit, FEFO stock health, and expiry risk from one workspace.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {hasPermission('sales.create') && (
+              <Link href="/pos" id="dashboard-open-pos">
+                <Button size="md" className="!bg-[#d9f99d] hover:!bg-[#bef264] !text-[#06322b] !border-transparent shadow-sm">
+                  <ShoppingCart className="h-4 w-4" />
+                  Open POS
+                </Button>
+              </Link>
+            )}
+            {hasPermission('inventory.view') && (
+              <Link href="/expiry">
+                <Button size="md" variant="outline" className="!bg-white/15 hover:!bg-white/25 !text-white !border-white/20">
+                  Expiry Check
+                </Button>
+              </Link>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* ─── Period Switcher ──────────────────────────────────────── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-xs font-bold uppercase tracking-widest text-[#94a3b8]">
+        <span className="text-xs font-bold uppercase tracking-widest text-[#64748b]">
           Reporting Period
         </span>
         <div
           role="group"
           aria-label="Reporting period"
-          className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-[#e2e8f0] bg-white p-1"
+          className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-[#e5ebe8] bg-white p-1 shadow-sm"
         >
           {PERIODS.map((p) => (
             <button
@@ -181,10 +248,10 @@ export const DashboardPlaceholder: React.FC = () => {
               type="button"
               id={`period-${p}`}
               onClick={() => setPeriod(p)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all ${
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all ${
                 period === p
-                  ? 'bg-brand-600 text-white shadow'
-                  : 'text-[#64748b] hover:text-brand-600 hover:bg-brand-50'
+                  ? 'bg-forest-800 text-white shadow-sm'
+                  : 'text-[#64748b] hover:text-forest-800 hover:bg-forest-50'
               }`}
             >
               {PERIOD_LABELS[p]}
@@ -212,90 +279,114 @@ export const DashboardPlaceholder: React.FC = () => {
         </div>
       )}
 
-      {/* ─── KPI Stat Cards ───────────────────────────────────────── */}
+      {/* ─── KPI Stat Cards (Clickable, Forest-Green & Teal) ──────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Revenue */}
-        <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#94a3b8]">Sales Revenue</p>
+        <Link href="/sales" className="pharma-card block p-5 group">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748b]">Sales Revenue</p>
+            <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
+              <Banknote className="w-4 h-4" />
+            </div>
+          </div>
           {isLoading ? (
             <div className="space-y-3" aria-label="Loading sales revenue">
-              <div className="h-8 w-32 animate-pulse rounded-lg bg-[#eef2f7]" />
-              <div className="h-4 w-24 animate-pulse rounded bg-[#f1f5f9]" />
+              <div className="h-8 w-32 animate-pulse rounded-lg bg-[#eef3f1]" />
+              <div className="h-4 w-24 animate-pulse rounded bg-[#f4f7f6]" />
             </div>
           ) : (
             <>
-              <p className="font-mono text-2xl font-bold text-[#1a1f36]">{formatCurrency(revenue)}</p>
+              <p className="font-mono text-2xl font-bold text-[#0f172a]">{formatCurrency(revenue)}</p>
               <p className="mt-1 text-xs text-[#64748b]">{txCount} transactions</p>
               <div className="mt-3">
-                <span className="badge-blue">{cashPct}% cash</span>
+                <span className="inline-flex items-center rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-700 border border-teal-200">
+                  {cashPct}% cash collected
+                </span>
               </div>
             </>
           )}
-        </div>
+        </Link>
 
         {/* Gross Profit */}
-        <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#94a3b8]">Gross Profit</p>
+        <Link href="/finance" className="pharma-card block p-5 group">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748b]">Gross Profit</p>
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+              <TrendingUp className="w-4 h-4" />
+            </div>
+          </div>
           {isLoading ? (
             <div className="space-y-3" aria-label="Loading gross profit">
-              <div className="h-8 w-28 animate-pulse rounded-lg bg-[#eef2f7]" />
-              <div className="h-4 w-36 animate-pulse rounded bg-[#f1f5f9]" />
+              <div className="h-8 w-28 animate-pulse rounded-lg bg-[#eef3f1]" />
+              <div className="h-4 w-36 animate-pulse rounded bg-[#f4f7f6]" />
             </div>
           ) : (
             <>
-              <p className="font-mono text-2xl font-bold text-[#1a1f36]">{formatCurrency(profit)}</p>
+              <p className="font-mono text-2xl font-bold text-[#0f172a]">{formatCurrency(profit)}</p>
               <p className="mt-1 text-xs text-[#64748b]">
                 COGS: {formatCurrency(overview?.profit?.costOfGoodsSold ?? 0)}
               </p>
               <div className="mt-3">
-                <span className="badge-green">Revenue − COGS</span>
+                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                  Revenue − Batch COGS
+                </span>
               </div>
             </>
           )}
-        </div>
+        </Link>
 
         {/* Inventory */}
-        <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#94a3b8]">Inventory Value</p>
+        <Link href="/inventory" className="pharma-card block p-5 group">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748b]">Inventory Value</p>
+            <div className="w-8 h-8 rounded-xl bg-forest-50 text-forest-700 flex items-center justify-center">
+              <Boxes className="w-4 h-4" />
+            </div>
+          </div>
           {isLoading ? (
             <div className="space-y-3" aria-label="Loading inventory value">
-              <div className="h-8 w-28 animate-pulse rounded-lg bg-[#eef2f7]" />
-              <div className="h-4 w-32 animate-pulse rounded bg-[#f1f5f9]" />
+              <div className="h-8 w-28 animate-pulse rounded-lg bg-[#eef3f1]" />
+              <div className="h-4 w-32 animate-pulse rounded bg-[#f4f7f6]" />
             </div>
           ) : (
             <>
-              <p className="font-mono text-2xl font-bold text-[#1a1f36]">{formatCurrency(invCost)}</p>
+              <p className="font-mono text-2xl font-bold text-[#0f172a]">{formatCurrency(invCost)}</p>
               <p className="mt-1 text-xs text-[#64748b]">{totalUnits} total units</p>
               <div className="mt-3">
-                <span className="badge-blue">
+                <span className="inline-flex items-center rounded-full bg-forest-50 px-2.5 py-0.5 text-[11px] font-semibold text-forest-700 border border-forest-200">
                   {formatCurrency(overview?.inventory?.inventoryRetailValue ?? 0)} retail
                 </span>
               </div>
             </>
           )}
-        </div>
+        </Link>
 
         {/* Alerts */}
-        <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#94a3b8]">Inventory Alerts</p>
+        <Link href="/expiry" className="pharma-card block p-5 group">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#64748b]">Inventory Alerts</p>
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${alertTotal > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+              <AlertTriangle className="w-4 h-4" />
+            </div>
+          </div>
           {isLoading ? (
             <div className="space-y-3" aria-label="Loading inventory alerts">
-              <div className="h-8 w-16 animate-pulse rounded-lg bg-[#eef2f7]" />
-              <div className="h-5 w-36 animate-pulse rounded bg-[#f1f5f9]" />
+              <div className="h-8 w-16 animate-pulse rounded-lg bg-[#eef3f1]" />
+              <div className="h-5 w-36 animate-pulse rounded bg-[#f4f7f6]" />
             </div>
           ) : (
             <>
-              <p className="font-mono text-2xl font-bold text-[#1a1f36]">{alertTotal}</p>
+              <p className="font-mono text-2xl font-bold text-[#0f172a]">{alertTotal}</p>
               <p className="mt-1 text-xs text-[#64748b]">issues requiring action</p>
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                {lowStock > 0 && <Link href="/alerts" className="badge-amber">{lowStock} Low</Link>}
-                {outOfStock > 0 && <Link href="/alerts" className="badge-red">{outOfStock} Out</Link>}
-                {expiring > 0 && <Link href="/alerts" className="badge-amber">{expiring} Expiring</Link>}
-                {alertTotal === 0 && <span className="badge-green">All Clear</span>}
+                {lowStock > 0 && <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">{lowStock} Low</span>}
+                {outOfStock > 0 && <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 border border-rose-200">{outOfStock} Out</span>}
+                {expiring > 0 && <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">{expiring} Expiring</span>}
+                {alertTotal === 0 && <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">All Clear</span>}
               </div>
             </>
           )}
-        </div>
+        </Link>
       </div>
 
       {/* ─── Lower Grid ───────────────────────────────────────────── */}

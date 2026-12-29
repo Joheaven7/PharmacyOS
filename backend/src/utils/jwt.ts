@@ -8,6 +8,7 @@ export interface SessionPayload {
   fullName: string;
   roles: string[];
   permissions: string[];
+  platformRole?: 'NONE' | 'PLATFORM_SUPER_ADMIN' | 'PLATFORM_SUPPORT';
   sessionId?: string;
 }
 

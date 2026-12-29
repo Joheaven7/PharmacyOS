@@ -126,4 +126,46 @@ export class SupplierService {
 
     return supplier;
   }
+
+  static async getSupplierBalanceSummary(organizationId: string, supplierId: string) {
+    const supplier = await prisma.supplier.findFirst({
+      where: { id: supplierId, organizationId },
+    });
+
+    if (!supplier) {
+      throw new AppError('Supplier not found.', 404);
+    }
+
+    const purchases = await prisma.purchase.findMany({
+      where: {
+        organizationId,
+        supplierId,
+        status: { not: 'CANCELLED' },
+      },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        purchaseDate: true,
+        total: true,
+        paidAmount: true,
+        status: true,
+      } as any,
+      orderBy: { purchaseDate: 'desc' },
+    });
+
+    const totalPurchased =
+      Math.round(purchases.reduce((sum: number, p: any) => sum + Number(p.total), 0) * 100) / 100;
+    const totalPaid =
+      Math.round(purchases.reduce((sum: number, p: any) => sum + Number(p.paidAmount ?? 0), 0) * 100) / 100;
+    const outstandingBalance = Math.max(0, Math.round((totalPurchased - totalPaid) * 100) / 100);
+
+    return {
+      supplier: { id: supplier.id, name: supplier.name },
+      totalPurchased,
+      totalPaid,
+      outstandingBalance,
+      purchaseCount: purchases.length,
+      purchases,
+    };
+  }
 }

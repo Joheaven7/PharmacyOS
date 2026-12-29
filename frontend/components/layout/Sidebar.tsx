@@ -9,9 +9,12 @@ import {
   Boxes,
   ShoppingCart,
   Truck,
+  Building2,
   RotateCcw,
   BellRing,
+  CalendarClock,
   BarChart3,
+  Wallet,
   FileText,
   Settings,
   ShieldCheck,
@@ -22,6 +25,7 @@ import {
   ChevronLeft,
   X,
   UserCog,
+  Crown,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/authContext';
@@ -53,6 +57,7 @@ const navGroups: NavGroup[] = [
     items: [
       { name: 'Medicines', href: '/medicines', icon: Pill, requiredPermission: 'products.view' },
       { name: 'Inventory', href: '/inventory', icon: Boxes, requiredPermission: 'inventory.view' },
+      { name: 'Expiry Management', href: '/expiry', icon: CalendarClock, requiredPermission: 'inventory.view' },
       { name: 'Alerts', href: '/alerts', icon: BellRing, requiredPermission: 'inventory.view' },
     ],
   },
@@ -60,12 +65,14 @@ const navGroups: NavGroup[] = [
     label: 'Purchasing',
     items: [
       { name: 'Purchasing', href: '/purchasing', icon: Truck, requiredPermission: 'purchases.view' },
+      { name: 'Suppliers', href: '/suppliers', icon: Building2, requiredPermission: 'purchases.view' },
     ],
   },
   {
     label: 'Management',
     items: [
       { name: 'Reports', href: '/reports', icon: BarChart3, requiredPermission: 'reports.view' },
+      { name: 'Finance', href: '/finance', icon: Wallet, requiredPermission: 'finance.view' },
       { name: 'Audit Logs', href: '/audit', icon: ShieldCheck, requiredPermission: 'settings.manage' },
       { name: 'Staff Accounts', href: '/users', icon: UserCog, requiredPermission: 'users.view' },
       { name: 'Data Import', href: '/import', icon: UploadCloud, requiredPermission: 'products.create' },
@@ -84,15 +91,32 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onMobileClose }) =
   const { logout, hasPermission, user } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
 
-  const visibleGroups = navGroups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => {
-        if (!item.requiredPermission) return Boolean(user);
-        return Boolean(user) && hasPermission(item.requiredPermission);
-      }),
-    }))
-    .filter((group) => group.items.length > 0);
+  const hasPlatformAccess =
+    user?.platformRole === 'PLATFORM_SUPER_ADMIN' || user?.platformRole === 'PLATFORM_SUPPORT';
+
+  const visibleGroups = [
+    ...(hasPlatformAccess
+      ? [
+          {
+            label: 'Global Platform',
+            items: [
+              { name: 'Platform Overview', href: '/platform', icon: Crown },
+              { name: 'Pharmacy Management', href: '/super-admin/pharmacies', icon: Building2 },
+              { name: 'Registration Requests', href: '/super-admin/pharmacies/requests', icon: FileText },
+            ],
+          },
+        ]
+      : []),
+    ...navGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          if (!item.requiredPermission) return Boolean(user);
+          return Boolean(user) && hasPermission(item.requiredPermission);
+        }),
+      }))
+      .filter((group) => group.items.length > 0),
+  ];
 
   const renderContent = (isMobile = false) => (
     <>
@@ -106,8 +130,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onMobileClose }) =
               <span className="font-extrabold text-white text-sm tracking-tight leading-tight whitespace-nowrap">
                 PharmacyOS
               </span>
-              <span className="text-white/60 text-[10px] font-semibold whitespace-nowrap">
-                Enterprise Core
+              <span className="text-emerald-200/75 text-[10px] font-medium whitespace-nowrap">
+                Manage · Care · Grow
               </span>
             </div>
           )}
@@ -157,10 +181,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onMobileClose }) =
                   aria-current={isActive ? 'page' : undefined}
                   onClick={isMobile ? onMobileClose : undefined}
                   className={cn(
-                    'group flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                    'group flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-150 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300/70',
                     isActive
-                      ? 'bg-white text-brand-700 shadow-sm'
-                      : 'text-white/70 hover:text-white hover:bg-white/12'
+                      ? 'bg-[#d9f99d] text-[#06322b] shadow-sm'
+                      : 'text-emerald-50/75 hover:text-white hover:bg-white/10'
                   )}
                 >
                   <Icon className="w-5 h-5 shrink-0" />
@@ -200,10 +224,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onMobileClose }) =
       <aside
         className={cn(
           'relative hidden md:flex flex-col min-h-screen z-30 select-none',
-          'bg-gradient-to-b from-[#2548c7] to-[#1e3a8a]',
-          'shadow-[4px_0_24px_0_rgba(30,58,138,0.18)]',
+          'bg-gradient-to-b from-[#06322b] via-[#052a24] to-[#041f1b]',
+          'shadow-[4px_0_24px_0_rgba(4,31,27,0.18)] border-r border-white/5',
           'transition-[width] duration-200 ease-in-out',
-          collapsed ? 'w-[72px]' : 'w-[236px]'
+          collapsed ? 'w-[72px]' : 'w-[244px]'
         )}
       >
         {renderContent(false)}
@@ -221,7 +245,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onMobileClose }) =
             role="dialog"
             aria-modal="true"
             aria-label="Navigation"
-            className="relative flex h-full w-[280px] max-w-[85vw] flex-col bg-[#1e3a8a] shadow-2xl"
+            className="relative flex h-full w-[280px] max-w-[85vw] flex-col bg-gradient-to-b from-[#06322b] to-[#041f1b] shadow-2xl"
           >
             {renderContent(true)}
           </aside>

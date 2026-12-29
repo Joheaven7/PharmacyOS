@@ -92,4 +92,93 @@ export class InventoryController {
       next(error);
     }
   };
+
+  static quarantineBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+      const { batchId } = req.params;
+      const { reason } = InventoryValidators.validateBatchStatusAction(req.body);
+
+      const batch = await InventoryService.setBatchBlockedStatus(
+        organizationId,
+        userId,
+        batchId,
+        'QUARANTINED',
+        reason
+      );
+
+      res.status(200).json({
+        status: 'success',
+        message: `Batch '${batch.batchNumber}' has been quarantined.`,
+        data: { batch },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static recallBatch = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+      const { batchId } = req.params;
+      const { reason } = InventoryValidators.validateBatchStatusAction(req.body);
+
+      const batch = await InventoryService.setBatchBlockedStatus(
+        organizationId,
+        userId,
+        batchId,
+        'RECALLED',
+        reason
+      );
+
+      res.status(200).json({
+        status: 'success',
+        message: `Batch '${batch.batchNumber}' has been marked as recalled.`,
+        data: { batch },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static recordPhysicalCount = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+      const { batchId } = req.params;
+      const input = InventoryValidators.validatePhysicalCount(req.body);
+
+      const result = await InventoryService.recordPhysicalCount(organizationId, userId, batchId, input);
+
+      res.status(200).json({
+        status: 'success',
+        message:
+          result.variance === 0
+            ? `Physical count matches system quantity (${result.countedQuantity}).`
+            : `Physical count reconciled. Variance: ${result.variance > 0 ? '+' : ''}${result.variance}.`,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static getExpiryOverview = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const daysParam = req.query.days ? parseInt(String(req.query.days), 10) : 90;
+      const warningDays = Number.isFinite(daysParam) && daysParam > 0 ? daysParam : 90;
+
+      const overview = await InventoryService.getExpiryOverview(organizationId, warningDays);
+
+      res.status(200).json({
+        status: 'success',
+        data: overview,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

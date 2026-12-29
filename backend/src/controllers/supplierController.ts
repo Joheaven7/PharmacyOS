@@ -82,4 +82,20 @@ export class SupplierController {
       next(error);
     }
   };
+
+  static getSupplierBalance = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const { id } = req.params;
+
+      const summary = await SupplierService.getSupplierBalanceSummary(organizationId, id);
+
+      res.status(200).json({
+        status: 'success',
+        data: summary,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

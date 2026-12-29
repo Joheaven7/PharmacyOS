@@ -1,6 +1,6 @@
 import { StockMovementType, Prisma } from '@prisma/client';
 import { AppError } from '../middleware/errorHandler';
-import { ReceiveStockInput, AdjustStockInput } from '../validators/inventoryValidators';
+import { ReceiveStockInput, AdjustStockInput, PhysicalCountInput } from '../validators/inventoryValidators';
 import { logger } from '../utils/logger';
 import { prisma } from '../lib/prisma';
 import { calculateWeightedAverageCost } from '../utils/pricing';
@@ -49,15 +49,18 @@ export class InventoryService {
           input.purchasePrice
         );
 
-        // Update quantity and price on existing batch
+        // Update quantity, receivedQuantity, and price on existing batch
         batch = await tx.batch.update({
           where: { id: batch.id },
           data: {
             quantity: { increment: input.quantity },
+            receivedQuantity: { increment: input.quantity },
             purchasePrice: weightedCost,
             sellingPrice: input.sellingPrice,
+            ...(input.manufacturingDate ? { manufacturingDate: new Date(input.manufacturingDate) } : {}),
+            ...(input.supplierId ? { supplierId: input.supplierId } : {}),
             status: 'ACTIVE',
-          },
+          } as any,
         });
       } else {
         // Create new batch
@@ -67,12 +70,14 @@ export class InventoryService {
             medicineId: input.medicineId,
             batchNumber: input.batchNumber,
             expiryDate: expiryDateObj,
+            ...(input.manufacturingDate ? { manufacturingDate: new Date(input.manufacturingDate) } : {}),
+            receivedQuantity: input.quantity,
             quantity: input.quantity,
             purchasePrice: input.purchasePrice,
             sellingPrice: input.sellingPrice,
             supplierId: input.supplierId,
             status: 'ACTIVE',
-          },
+          } as any,
         });
       }
 
@@ -390,10 +395,19 @@ export class InventoryService {
       const expiredBatches = m.batches.filter(
         (b) => new Date(b.expiryDate) <= currentDate && b.quantity > 0
       );
+      const quarantinedBatches = m.batches.filter(
+        (b) => b.status === 'QUARANTINED' && b.quantity > 0
+      );
+      const recalledBatches = m.batches.filter(
+        (b) => (b.status as string) === 'RECALLED' && b.quantity > 0
+      );
 
       const totalQuantity = m.batches.reduce((acc, b) => acc + b.quantity, 0);
       const sellableQuantity = activeBatches.reduce((acc, b) => acc + b.quantity, 0);
       const expiredQuantity = expiredBatches.reduce((acc, b) => acc + b.quantity, 0);
+      const quarantinedQuantity = quarantinedBatches.reduce((acc, b) => acc + b.quantity, 0);
+      const recalledQuantity = recalledBatches.reduce((acc, b) => acc + b.quantity, 0);
+      const reorderLevel = Number((m as any).reorderLevel ?? 10);
 
       const earliestExpiry = activeBatches.length > 0 ? activeBatches[0].expiryDate : null;
 
@@ -407,9 +421,13 @@ export class InventoryService {
         unit: m.unit,
         barcode: m.barcode,
         category: m.category,
+        reorderLevel,
+        isLowStock: sellableQuantity <= reorderLevel,
         totalQuantity,
         sellableQuantity,
         expiredQuantity,
+        quarantinedQuantity,
+        recalledQuantity,
         activeBatchesCount: activeBatches.length,
         totalBatchesCount: m.batches.length,
         earliestExpiry,
@@ -444,5 +462,198 @@ export class InventoryService {
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
+  }
+
+  // --- 8. Block Batch (Quarantine or Recall) ---
+  static async setBatchBlockedStatus(
+    organizationId: string,
+    userId: string,
+    batchId: string,
+    targetStatus: 'QUARANTINED' | 'RECALLED',
+    reason: string
+  ) {
+    const batch = await prisma.batch.findFirst({
+      where: { id: batchId, organizationId },
+    });
+
+    if (!batch) {
+      throw new AppError('Batch not found in this organization.', 404);
+    }
+
+    if ((batch.status as string) === targetStatus) {
+      throw new AppError(`Batch '${batch.batchNumber}' is already ${targetStatus}.`, 400);
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const result = await tx.batch.update({
+        where: { id: batch.id },
+        data: { status: targetStatus as any },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: targetStatus === 'QUARANTINED' ? 'BATCH_QUARANTINED' : 'BATCH_RECALLED',
+          entity: 'Batch',
+          entityId: batch.id,
+          metadata: {
+            batchNumber: batch.batchNumber,
+            previousStatus: batch.status,
+            newStatus: targetStatus,
+            quantityAffected: batch.quantity,
+            reason,
+          },
+        },
+      });
+
+      return result;
+    });
+
+    logger.info(`Batch ${batch.batchNumber} marked ${targetStatus} [Reason: ${reason}]`);
+    return updated;
+  }
+
+  // --- 9. Physical Stock Count Reconciliation ---
+  static async recordPhysicalCount(
+    organizationId: string,
+    userId: string,
+    batchId: string,
+    input: PhysicalCountInput
+  ) {
+    const batch = await prisma.batch.findFirst({
+      where: { id: batchId, organizationId },
+    });
+
+    if (!batch) {
+      throw new AppError('Batch not found in this organization.', 404);
+    }
+
+    const systemQuantity = batch.quantity;
+    const countedQuantity = input.countedQuantity;
+    const variance = countedQuantity - systemQuantity;
+
+    if (variance === 0) {
+      await prisma.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'PHYSICAL_COUNT_MATCHED',
+          entity: 'Batch',
+          entityId: batch.id,
+          metadata: { batchNumber: batch.batchNumber, systemQuantity, countedQuantity, variance: 0 },
+        },
+      });
+
+      return { batch, systemQuantity, countedQuantity, variance: 0, movement: null };
+    }
+
+    const movementType: StockMovementType = variance > 0 ? 'ADJUSTMENT_IN' : 'ADJUSTMENT_OUT';
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedBatch = await tx.batch.update({
+        where: { id: batch.id },
+        data: { quantity: { increment: variance } },
+      });
+
+      const movement = await tx.stockMovement.create({
+        data: {
+          organizationId,
+          medicineId: batch.medicineId,
+          batchId: batch.id,
+          type: movementType,
+          quantity: variance,
+          referenceType: 'PHYSICAL_COUNT',
+          referenceId: batch.id,
+          reason: input.reason || 'Physical stock count reconciliation',
+          userId,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'PHYSICAL_COUNT_RECONCILED',
+          entity: 'Batch',
+          entityId: batch.id,
+          metadata: {
+            batchNumber: batch.batchNumber,
+            systemQuantity,
+            countedQuantity,
+            variance,
+            reason: input.reason,
+          },
+        },
+      });
+
+      return { batch: updatedBatch, systemQuantity, countedQuantity, variance, movement };
+    });
+
+    return result;
+  }
+
+  // --- 10. Expiry Management Overview (Configurable 30/60/90+ day window) ---
+  static async getExpiryOverview(organizationId: string, warningDays = 90) {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() + warningDays * 24 * 60 * 60 * 1000);
+    const msPerDay = 1000 * 60 * 60 * 24;
+
+    const batches = await prisma.batch.findMany({
+      where: {
+        organizationId,
+        status: { not: 'DELETED' },
+        quantity: { gt: 0 },
+      },
+      include: {
+        medicine: { select: { id: true, name: true, genericName: true, barcode: true, unit: true } },
+      },
+      orderBy: { expiryDate: 'asc' },
+    });
+
+    const enriched = batches.map((b) => {
+      const exp = new Date(b.expiryDate);
+      const daysRemaining = Math.ceil((exp.getTime() - now.getTime()) / msPerDay);
+      const stockValueAtCost = Math.round(b.quantity * Number(b.purchasePrice) * 100) / 100;
+
+      return {
+        id: b.id,
+        medicineId: b.medicineId,
+        medicineName: b.medicine.name,
+        genericName: b.medicine.genericName,
+        barcode: b.medicine.barcode,
+        unit: b.medicine.unit,
+        batchNumber: b.batchNumber,
+        quantity: b.quantity,
+        expiryDate: b.expiryDate,
+        daysRemaining,
+        purchasePrice: Number(b.purchasePrice),
+        sellingPrice: Number(b.sellingPrice),
+        stockValueAtCost,
+        status: b.status,
+      };
+    });
+
+    const expired = enriched.filter((b) => b.daysRemaining <= 0);
+    const expiringSoon = enriched.filter(
+      (b) => b.daysRemaining > 0 && new Date(b.expiryDate) <= cutoff && b.status === 'ACTIVE'
+    );
+    const quarantinedOrRecalled = enriched.filter(
+      (b) => b.status === 'QUARANTINED' || (b.status as string) === 'RECALLED'
+    );
+
+    return {
+      warningDays,
+      summary: {
+        expiredCount: expired.length,
+        expiredValueAtCost: Math.round(expired.reduce((sum, b) => sum + b.stockValueAtCost, 0) * 100) / 100,
+        expiringSoonCount: expiringSoon.length,
+        expiringSoonValueAtCost: Math.round(expiringSoon.reduce((sum, b) => sum + b.stockValueAtCost, 0) * 100) / 100,
+        blockedCount: quarantinedOrRecalled.length,
+      },
+      expired,
+      expiringSoon,
+      quarantinedOrRecalled,
+    };
   }
 }

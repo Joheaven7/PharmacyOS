@@ -32,12 +32,36 @@ export class SaleService {
   }
 
   static async completeSale(organizationId: string, cashierId: string, input: CompleteSaleInput) {
+    // Milestone 5: Idempotency check prevents duplicate sale submissions on retry/double-click
+    if (input.idempotencyKey) {
+      const existingSale = await prisma.sale.findFirst({
+        where: {
+          organizationId,
+          idempotencyKey: input.idempotencyKey,
+        } as any,
+        include: {
+          organization: true,
+          cashier: { select: { id: true, fullName: true, username: true } },
+          items: {
+            include: {
+              medicine: { select: { id: true, name: true, strength: true, dosageForm: true, barcode: true, unit: true } },
+              batch: { select: { id: true, batchNumber: true, expiryDate: true } },
+            },
+          },
+        },
+      });
+      if (existingSale) {
+        logger.info(`Idempotent sale replay returned existing sale ${existingSale.saleNumber}`);
+        return existingSale;
+      }
+    }
+
     const saleId = randomUUID();
     const saleNumber = await this.generateSaleNumber(organizationId);
 
-    // Atomic database transaction executing FEFO deductions, SaleItems, and Sale record creation
+    // Atomic database transaction executing FEFO deductions, SaleItems, Payments, and Sale record creation
     const saleResult = await prisma.$transaction(async (tx) => {
-      let subtotalSum = 0;
+      let subtotalCents = 0;
       const saleItemsToCreate: {
         medicineId: string;
         batchId: string;
@@ -60,21 +84,44 @@ export class SaleService {
         );
 
         for (const alloc of allocations) {
-          const lineSubtotal = alloc.quantityToDeduct * alloc.sellingPrice;
-          subtotalSum += lineSubtotal;
+          const lineCents = Math.round(alloc.quantityToDeduct * alloc.sellingPrice * 100);
+          subtotalCents += lineCents;
 
           saleItemsToCreate.push({
             medicineId: item.medicineId,
             batchId: alloc.batchId,
             quantity: alloc.quantityToDeduct,
             unitPrice: alloc.sellingPrice,
-            subtotal: lineSubtotal,
+            subtotal: lineCents / 100,
           });
         }
       }
 
-      const discount = input.discount || 0;
-      const total = Math.max(0, subtotalSum - discount);
+      const discountCents = Math.round((input.discount || 0) * 100);
+      const taxCents = Math.round((input.tax || 0) * 100);
+      const totalCents = Math.max(0, subtotalCents - discountCents + taxCents);
+
+      const subtotalSum = subtotalCents / 100;
+      const discount = discountCents / 100;
+      const tax = taxCents / 100;
+      const total = totalCents / 100;
+
+      // Authoritative split payment validation
+      const paymentsToRecord =
+        input.payments && input.payments.length > 0
+          ? input.payments
+          : [{ method: input.paymentMethod, amount: total, reference: undefined }];
+
+      const paymentsTotalCents = paymentsToRecord.reduce(
+        (sum, p) => sum + Math.round(p.amount * 100),
+        0
+      );
+      if (Math.abs(paymentsTotalCents - totalCents) > 1) {
+        throw new AppError(
+          `Payment total (${(paymentsTotalCents / 100).toFixed(2)}) does not match sale total (${total.toFixed(2)}).`,
+          400
+        );
+      }
 
       // Create Sale Header with pre-generated UUID
       const sale = await tx.sale.create({
@@ -85,10 +132,12 @@ export class SaleService {
           cashierId,
           subtotal: subtotalSum,
           discount,
+          tax,
           total,
-          paymentMethod: input.paymentMethod as PaymentMethod,
+          paymentMethod: (paymentsToRecord[0].method || input.paymentMethod) as PaymentMethod,
+          idempotencyKey: input.idempotencyKey || null,
           status: 'COMPLETED',
-        },
+        } as any,
         include: {
           organization: true,
           cashier: { select: { id: true, fullName: true, username: true } },
@@ -115,6 +164,23 @@ export class SaleService {
         createdSaleItems.push(itemCreated);
       }
 
+      // Record Payment entries (supports single & split payments) when Payment delegate is available
+      const createdPayments: any[] = [];
+      if ((tx as any).payment?.create) {
+        for (const p of paymentsToRecord) {
+          const paymentRow = await (tx as any).payment.create({
+            data: {
+              organizationId,
+              saleId: sale.id,
+              method: p.method as PaymentMethod,
+              amount: p.amount,
+              reference: p.reference || null,
+            },
+          });
+          createdPayments.push(paymentRow);
+        }
+      }
+
       // Record Audit Log
       await tx.auditLog.create({
         data: {
@@ -125,8 +191,12 @@ export class SaleService {
           entityId: sale.id,
           metadata: {
             saleNumber: sale.saleNumber,
+            subtotal: subtotalSum,
+            discount,
+            tax,
             total: sale.total,
             paymentMethod: sale.paymentMethod,
+            paymentCount: paymentsToRecord.length,
             itemCount: input.items.length,
           },
         },
@@ -135,6 +205,7 @@ export class SaleService {
       return {
         ...sale,
         items: createdSaleItems,
+        payments: createdPayments,
       };
     });
 

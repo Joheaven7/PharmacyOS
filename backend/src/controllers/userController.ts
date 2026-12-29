@@ -256,4 +256,277 @@ export class UserController {
       next(error);
     }
   };
+
+  static listPermissions = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const permissions = await prisma.permission.findMany({
+        orderBy: [{ module: 'asc' }, { code: 'asc' }],
+      });
+
+      res.status(200).json({
+        status: 'success',
+        data: { permissions },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static createRole = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId;
+      const actorId = req.context.userId;
+      if (!organizationId || !actorId) {
+        throw new AppError('Tenant context missing.', 400);
+      }
+
+      const { name, code, description, permissionCodes } = req.body;
+      if (!name || typeof name !== 'string' || name.trim().length < 2) {
+        throw new AppError('Role name must be at least 2 characters.', 400);
+      }
+
+      const normalizedCode = (typeof code === 'string' && code.trim().length > 0 ? code : name)
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_|_$/g, '');
+
+      if (!normalizedCode) {
+        throw new AppError('Valid role code is required.', 400);
+      }
+
+      const existing = await prisma.role.findUnique({
+        where: {
+          organizationId_code: {
+            organizationId,
+            code: normalizedCode,
+          },
+        },
+      });
+
+      if (existing) {
+        throw new AppError(`Role '${normalizedCode}' already exists in this pharmacy.`, 409);
+      }
+
+      const codes: string[] = Array.isArray(permissionCodes)
+        ? permissionCodes.filter((c): c is string => typeof c === 'string')
+        : [];
+
+      const validPermissions = codes.length > 0
+        ? await prisma.permission.findMany({ where: { code: { in: codes } } })
+        : [];
+
+      const role = await prisma.$transaction(async (tx) => {
+        const created = await tx.role.create({
+          data: {
+            organizationId,
+            name: name.trim(),
+            code: normalizedCode,
+            description: description ? String(description).trim() : null,
+            isSystem: false,
+          },
+        });
+
+        if (validPermissions.length > 0) {
+          await tx.rolePermission.createMany({
+            data: validPermissions.map((p) => ({
+              roleId: created.id,
+              permissionId: p.id,
+            })),
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            userId: actorId,
+            action: 'ROLE_CREATED',
+            entity: 'Role',
+            entityId: created.id,
+            metadata: {
+              name: created.name,
+              code: created.code,
+              permissionCodes: validPermissions.map((p) => p.code),
+            },
+          },
+        });
+
+        return created;
+      });
+
+      res.status(201).json({
+        status: 'success',
+        message: `Role '${role.name}' created successfully.`,
+        data: { role },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static updateRolePermissions = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId;
+      const actorId = req.context.userId;
+      if (!organizationId || !actorId) {
+        throw new AppError('Tenant context missing.', 400);
+      }
+
+      const { id } = req.params;
+      const { permissionCodes } = req.body;
+
+      if (!Array.isArray(permissionCodes)) {
+        throw new AppError('permissionCodes must be an array of permission code strings.', 400);
+      }
+
+      const role = await prisma.role.findFirst({
+        where: { id, organizationId },
+        include: { permissions: { include: { permission: true } } },
+      });
+
+      if (!role) {
+        throw new AppError('Role not found in this organization.', 404);
+      }
+
+      if (role.code === 'OWNER' && role.isSystem) {
+        throw new AppError('Cannot modify permissions of the OWNER system role.', 403);
+      }
+
+      const requestedCodes = permissionCodes.filter((c): c is string => typeof c === 'string');
+      const matchedPermissions = requestedCodes.length > 0
+        ? await prisma.permission.findMany({ where: { code: { in: requestedCodes } } })
+        : [];
+
+      const previousCodes = role.permissions.map((rp) => rp.permission.code);
+      const newCodes = matchedPermissions.map((p) => p.code);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+        if (matchedPermissions.length > 0) {
+          await tx.rolePermission.createMany({
+            data: matchedPermissions.map((p) => ({
+              roleId: role.id,
+              permissionId: p.id,
+            })),
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            userId: actorId,
+            action: 'ROLE_PERMISSIONS_UPDATED',
+            entity: 'Role',
+            entityId: role.id,
+            metadata: {
+              roleCode: role.code,
+              previousPermissions: previousCodes,
+              newPermissions: newCodes,
+            },
+          },
+        });
+      });
+
+      res.status(200).json({
+        status: 'success',
+        message: `Permissions updated for role '${role.name}'.`,
+        data: { roleId: role.id, permissionCodes: newCodes },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static updateUserRole = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId;
+      const actorId = req.context.userId;
+      if (!organizationId || !actorId) {
+        throw new AppError('Tenant context missing.', 400);
+      }
+
+      const { id } = req.params;
+      const { roleCode } = req.body;
+
+      if (!roleCode || typeof roleCode !== 'string') {
+        throw new AppError('roleCode is required.', 400);
+      }
+
+      const normalizedCode = roleCode.trim().toUpperCase();
+      if (normalizedCode === 'OWNER' && !req.context.roles.includes('OWNER')) {
+        throw new AppError('Only pharmacy owners can assign the OWNER role.', 403);
+      }
+
+      const targetUser = await prisma.user.findFirst({
+        where: { id, organizationId },
+        include: { userRoles: { include: { role: true } } },
+      });
+
+      if (!targetUser) {
+        throw new AppError('User not found in this organization.', 404);
+      }
+
+      const targetRole = await prisma.role.findFirst({
+        where: { organizationId, code: normalizedCode },
+      });
+
+      if (!targetRole) {
+        throw new AppError(`Role '${normalizedCode}' not found for this pharmacy.`, 404);
+      }
+
+      const currentlyOwner = targetUser.userRoles.some((ur) => ur.role.code === 'OWNER');
+      if (currentlyOwner && normalizedCode !== 'OWNER') {
+        const ownerCount = await prisma.userRole.count({
+          where: {
+            role: { organizationId, code: 'OWNER' },
+            user: { status: 'ACTIVE' },
+          },
+        });
+        if (ownerCount <= 1) {
+          throw new AppError('Cannot demote the last active OWNER of the pharmacy.', 400);
+        }
+      }
+
+      const previousRoles = targetUser.userRoles.map((ur) => ur.role.code);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.userRole.deleteMany({ where: { userId: targetUser.id } });
+        await tx.userRole.create({
+          data: {
+            userId: targetUser.id,
+            roleId: targetRole.id,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            userId: actorId,
+            action: 'USER_ROLE_UPDATED',
+            entity: 'User',
+            entityId: targetUser.id,
+            metadata: {
+              targetEmail: targetUser.email,
+              previousRoles,
+              newRoles: [targetRole.code],
+            },
+          },
+        });
+
+        // Revoke active sessions so updated permissions take effect immediately
+        await tx.session.updateMany({
+          where: { userId: targetUser.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      });
+
+      res.status(200).json({
+        status: 'success',
+        message: `Role for '${targetUser.fullName}' updated to ${targetRole.code}. User will need to sign in again.`,
+        data: { userId: targetUser.id, roles: [targetRole.code] },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

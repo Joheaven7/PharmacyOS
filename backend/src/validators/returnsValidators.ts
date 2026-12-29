@@ -27,6 +27,14 @@ export interface DisposeExpiredInput {
   reason: string;
 }
 
+export interface SupplierReturnInput {
+  supplierId: string;
+  medicineId: string;
+  batchId: string;
+  quantity: number;
+  reason: string;
+}
+
 export class ReturnsValidators {
   static validateProcessReturn(body: Record<string, unknown>): ProcessSaleReturnInput {
     const { saleId, reason, items } = body;
@@ -117,6 +125,31 @@ export class ReturnsValidators {
     return {
       medicineId: medicineId.trim(),
       batchId: batchId.trim(),
+      reason: reason.trim(),
+    };
+  }
+
+  static validateSupplierReturn(body: Record<string, unknown>): SupplierReturnInput {
+    const { supplierId, medicineId, batchId, quantity, reason } = body;
+
+    if (!supplierId || typeof supplierId !== 'string') throw new AppError('Supplier ID is required.', 400);
+    if (!medicineId || typeof medicineId !== 'string') throw new AppError('Medicine ID is required.', 400);
+    if (!batchId || typeof batchId !== 'string') throw new AppError('Batch ID is required.', 400);
+
+    const qty = Number(quantity);
+    if (isNaN(qty) || qty <= 0 || !Number.isInteger(qty)) {
+      throw new AppError('Supplier return quantity must be a positive integer.', 400);
+    }
+
+    if (!reason || typeof reason !== 'string' || reason.trim().length === 0) {
+      throw new AppError('A reason is required for supplier return.', 400);
+    }
+
+    return {
+      supplierId: supplierId.trim(),
+      medicineId: medicineId.trim(),
+      batchId: batchId.trim(),
+      quantity: qty,
       reason: reason.trim(),
     };
   }

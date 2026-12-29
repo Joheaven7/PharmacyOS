@@ -1,5 +1,5 @@
 import { AppError } from '../middleware/errorHandler';
-import { CreateMedicineInput, UpdateMedicineInput, CreateCategoryInput } from '../validators/medicineValidators';
+import { CreateMedicineInput, UpdateMedicineInput, CreateCategoryInput, UpdateCategoryInput } from '../validators/medicineValidators';
 import { logger } from '../utils/logger';
 import { prisma } from '../lib/prisma';
 
@@ -40,6 +40,53 @@ export class MedicineService {
         name: input.name,
         description: input.description,
       },
+    });
+  }
+
+  static async updateCategory(organizationId: string, id: string, input: UpdateCategoryInput) {
+    const existing = await prisma.category.findFirst({
+      where: { id, organizationId },
+    });
+
+    if (!existing) {
+      throw new AppError('Category not found.', 404);
+    }
+
+    if (input.name && input.name !== existing.name) {
+      const duplicate = await prisma.category.findUnique({
+        where: {
+          organizationId_name: {
+            organizationId,
+            name: input.name,
+          },
+        },
+      });
+      if (duplicate && duplicate.id !== id) {
+        throw new AppError(`Category '${input.name}' already exists.`, 409);
+      }
+    }
+
+    return prisma.category.update({
+      where: { id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+      },
+    });
+  }
+
+  static async deleteCategory(organizationId: string, id: string) {
+    const existing = await prisma.category.findFirst({
+      where: { id, organizationId },
+    });
+
+    if (!existing) {
+      throw new AppError('Category not found.', 404);
+    }
+
+    // Safe delete: Medicine.categoryId has onDelete: SetNull in Prisma schema
+    return prisma.category.delete({
+      where: { id },
     });
   }
 
@@ -170,6 +217,9 @@ export class MedicineService {
         barcode: input.barcode,
         sku: input.sku,
         unit: input.unit || 'BOX',
+        description: input.description,
+        prescriptionRequired: input.prescriptionRequired ?? false,
+        reorderLevel: input.reorderLevel ?? 10,
         active: true,
       },
       include: { category: true },
@@ -227,6 +277,9 @@ export class MedicineService {
         ...(input.barcode !== undefined ? { barcode: input.barcode } : {}),
         ...(input.sku !== undefined ? { sku: input.sku } : {}),
         ...(input.unit !== undefined ? { unit: input.unit } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.prescriptionRequired !== undefined ? { prescriptionRequired: input.prescriptionRequired } : {}),
+        ...(input.reorderLevel !== undefined ? { reorderLevel: input.reorderLevel } : {}),
         ...(input.active !== undefined ? { active: input.active } : {}),
       },
       include: { category: true },

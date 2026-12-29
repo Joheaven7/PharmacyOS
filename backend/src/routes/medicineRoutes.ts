@@ -11,6 +11,8 @@ router.use(enforceTenantIsolation);
 // Categories endpoints
 router.get('/categories', requirePermission('products.view'), MedicineController.listCategories);
 router.post('/categories', requirePermission('products.create'), MedicineController.createCategory);
+router.put('/categories/:id', requirePermission('products.edit'), MedicineController.updateCategory);
+router.delete('/categories/:id', requirePermission('products.archive'), MedicineController.deleteCategory);
 
 // Medicines endpoints
 router.get('/', requirePermission('products.view'), MedicineController.listMedicines);

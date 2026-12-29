@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { SaleService } from '../services/saleService';
 import { SalesValidators } from '../validators/salesValidators';
+import { AppError } from '../middleware/errorHandler';
 
 export class SaleController {
   static completeSale = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -9,6 +10,16 @@ export class SaleController {
       const cashierId = req.context.userId!;
 
       const validatedInput = SalesValidators.validateCompleteSale(req.body);
+
+      // Enforce granular discount permission on the backend
+      if ((validatedInput.discount || 0) > 0) {
+        const isOwner = req.context.roles.includes('OWNER');
+        const canDiscount = req.context.permissions.includes('sales.discount');
+        if (!isOwner && !canDiscount) {
+          throw new AppError('Access denied. Missing required permission: sales.discount', 403);
+        }
+      }
+
       const sale = await SaleService.completeSale(organizationId, cashierId, validatedInput);
 
       res.status(201).json({

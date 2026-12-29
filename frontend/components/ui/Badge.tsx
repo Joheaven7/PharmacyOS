@@ -12,12 +12,12 @@ export const Badge: React.FC<BadgeProps> = ({
   ...props
 }) => {
   const variants = {
-    default: 'bg-[#f0f4ff] text-[#3b82f6] border-[#bfdbfe]',
-    success: 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]',
-    warning: 'bg-[#fffbeb] text-[#d97706] border-[#fde68a]',
-    danger:  'bg-[#fff1f2] text-[#dc2626] border-[#fecdd3]',
-    info:    'bg-[#f0f9ff] text-[#0284c7] border-[#bae6fd]',
-    outline: 'bg-transparent text-[#64748b] border-[#e2e8f0]',
+    default: 'bg-forest-50 text-forest-700 border-forest-200',
+    success: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    warning: 'bg-amber-50 text-amber-700 border-amber-200',
+    danger:  'bg-rose-50 text-rose-700 border-rose-200',
+    info:    'bg-teal-50 text-teal-700 border-teal-200',
+    outline: 'bg-transparent text-[#64748b] border-[#dce3e0]',
   };
 
   return (

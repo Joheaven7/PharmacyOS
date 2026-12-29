@@ -116,4 +116,59 @@ export class PurchaseController {
       next(error);
     }
   };
+
+  static submitPurchase = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+      const { id } = req.params;
+
+      const purchase = await PurchaseService.submitPurchase(organizationId, userId, id);
+
+      res.status(200).json({
+        status: 'success',
+        message: `Purchase order '${purchase.invoiceNumber}' submitted successfully.`,
+        data: { purchase },
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static receivePurchasePartial = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+      const { id } = req.params;
+      const { items } = req.body;
+
+      const result = await PurchaseService.receivePurchasePartial(organizationId, userId, id, items);
+
+      res.status(200).json({
+        status: 'success',
+        message: `Goods receipt processed. Order status: ${result.purchase.status}.`,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  static recordPayment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const organizationId = req.context.organizationId!;
+      const userId = req.context.userId!;
+      const { id } = req.params;
+
+      const result = await PurchaseService.recordSupplierPayment(organizationId, userId, id, req.body);
+
+      res.status(201).json({
+        status: 'success',
+        message: `Supplier payment of ${req.body.amount} recorded successfully.`,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 }

@@ -5,6 +5,11 @@ export interface CreateCategoryInput {
   description?: string;
 }
 
+export interface UpdateCategoryInput {
+  name?: string;
+  description?: string;
+}
+
 export interface CreateMedicineInput {
   name: string;
   genericName?: string;
@@ -16,6 +21,9 @@ export interface CreateMedicineInput {
   barcode?: string;
   sku?: string;
   unit?: string;
+  description?: string;
+  prescriptionRequired?: boolean;
+  reorderLevel?: number;
 }
 
 export interface UpdateMedicineInput {
@@ -29,6 +37,9 @@ export interface UpdateMedicineInput {
   barcode?: string;
   sku?: string;
   unit?: string;
+  description?: string;
+  prescriptionRequired?: boolean;
+  reorderLevel?: number;
   active?: boolean;
 }
 
@@ -46,11 +57,50 @@ export class MedicineValidators {
     };
   }
 
+  static validateUpdateCategory(body: Record<string, unknown>): UpdateCategoryInput {
+    const output: UpdateCategoryInput = {};
+
+    if (body.name !== undefined) {
+      if (typeof body.name !== 'string' || body.name.trim().length === 0) {
+        throw new AppError('Category name cannot be empty.', 400);
+      }
+      output.name = body.name.trim();
+    }
+
+    if (body.description !== undefined) {
+      output.description = body.description ? String(body.description).trim() : undefined;
+    }
+
+    return output;
+  }
+
   static validateCreateMedicine(body: Record<string, unknown>): CreateMedicineInput {
-    const { name, genericName, brandName, strength, dosageForm, categoryId, manufacturer, barcode, sku, unit } = body;
+    const {
+      name,
+      genericName,
+      brandName,
+      strength,
+      dosageForm,
+      categoryId,
+      manufacturer,
+      barcode,
+      sku,
+      unit,
+      description,
+      prescriptionRequired,
+      reorderLevel,
+    } = body;
 
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
       throw new AppError('Medicine name is required.', 400);
+    }
+
+    let parsedReorderLevel: number | undefined;
+    if (reorderLevel !== undefined && reorderLevel !== null && reorderLevel !== '') {
+      parsedReorderLevel = Number(reorderLevel);
+      if (isNaN(parsedReorderLevel) || parsedReorderLevel < 0 || !Number.isInteger(parsedReorderLevel)) {
+        throw new AppError('Reorder level must be a non-negative integer.', 400);
+      }
     }
 
     return {
@@ -64,6 +114,9 @@ export class MedicineValidators {
       barcode: barcode ? String(barcode).trim() : undefined,
       sku: sku ? String(sku).trim() : undefined,
       unit: unit ? String(unit).trim().toUpperCase() : 'BOX',
+      description: description ? String(description).trim() : undefined,
+      prescriptionRequired: prescriptionRequired !== undefined ? Boolean(prescriptionRequired) : false,
+      reorderLevel: parsedReorderLevel ?? 10,
     };
   }
 
@@ -86,6 +139,15 @@ export class MedicineValidators {
     if (body.barcode !== undefined) output.barcode = body.barcode ? String(body.barcode).trim() : undefined;
     if (body.sku !== undefined) output.sku = body.sku ? String(body.sku).trim() : undefined;
     if (body.unit !== undefined) output.unit = String(body.unit).trim().toUpperCase();
+    if (body.description !== undefined) output.description = body.description ? String(body.description).trim() : undefined;
+    if (body.prescriptionRequired !== undefined) output.prescriptionRequired = Boolean(body.prescriptionRequired);
+    if (body.reorderLevel !== undefined) {
+      const rl = Number(body.reorderLevel);
+      if (isNaN(rl) || rl < 0 || !Number.isInteger(rl)) {
+        throw new AppError('Reorder level must be a non-negative integer.', 400);
+      }
+      output.reorderLevel = rl;
+    }
     if (body.active !== undefined) output.active = Boolean(body.active);
 
     return output;

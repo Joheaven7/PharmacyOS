@@ -12,6 +12,7 @@ export interface UserProfile {
   fullName: string;
   roles: string[];
   permissions: string[];
+  platformRole?: 'NONE' | 'PLATFORM_SUPER_ADMIN' | 'PLATFORM_SUPPORT';
 }
 
 interface AuthContextType {
@@ -67,8 +68,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, error: data.message || 'Login failed' };
       }
 
-      setUser(data.data.user);
-      router.push('/');
+      const loggedInUser: UserProfile = data.data.user;
+      setUser(loggedInUser);
+      const isPlatformOnly =
+        (loggedInUser.platformRole === 'PLATFORM_SUPER_ADMIN' ||
+          loggedInUser.platformRole === 'PLATFORM_SUPPORT') &&
+        !loggedInUser.roles.includes('OWNER') &&
+        !loggedInUser.permissions.includes('reports.view');
+      router.push(isPlatformOnly ? '/platform' : '/');
       return { success: true };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Network error' };
@@ -88,8 +95,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: false, error: data.message || 'Registration failed' };
       }
 
-      setUser(data.data.user);
-      router.push('/');
+      const loggedInUser: UserProfile = data.data.user;
+      setUser(loggedInUser);
+      const isPlatformOnly =
+        (loggedInUser.platformRole === 'PLATFORM_SUPER_ADMIN' ||
+          loggedInUser.platformRole === 'PLATFORM_SUPPORT') &&
+        !loggedInUser.roles.includes('OWNER') &&
+        !loggedInUser.permissions.includes('reports.view');
+      router.push(isPlatformOnly ? '/platform' : '/');
       return { success: true };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Network error' };

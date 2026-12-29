@@ -14,6 +14,9 @@ import analyticsRoutes from './analyticsRoutes';
 import reportRoutes from './reportRoutes';
 import auditLogRoutes from './auditLogRoutes';
 import importRoutes from './importRoutes';
+import financeRoutes from './financeRoutes';
+import platformRoutes from './platformRoutes';
+import pharmacyRegistrationRoutes from './pharmacyRegistrationRoutes';
 
 const router = Router();
 
@@ -36,5 +39,8 @@ router.use('/api/analytics', analyticsRoutes);
 router.use('/api/reports', reportRoutes);
 router.use('/api/audit-logs', auditLogRoutes);
 router.use('/api/import', importRoutes);
+router.use('/api/finance', financeRoutes);
+router.use('/api/platform', platformRoutes);
+router.use('/api/pharmacy-registrations', pharmacyRegistrationRoutes);
 
 export default router;

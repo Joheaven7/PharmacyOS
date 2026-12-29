@@ -318,7 +318,7 @@ export class PurchaseService {
   static async listPurchases(organizationId: string, status?: string) {
     const where: Prisma.PurchaseWhereInput = { organizationId };
 
-    if (status && ['DRAFT', 'COMPLETED', 'CANCELLED'].includes(status.toUpperCase())) {
+    if (status && ['DRAFT', 'SUBMITTED', 'PARTIALLY_RECEIVED', 'COMPLETED', 'CANCELLED'].includes(status.toUpperCase())) {
       where.status = status.toUpperCase() as PurchaseStatus;
     }
 
@@ -356,5 +356,289 @@ export class PurchaseService {
     }
 
     return purchase;
+  }
+
+  /**
+   * Milestone 4: Submit a Draft Purchase Order (DRAFT -> SUBMITTED, zero stock impact)
+   */
+  static async submitPurchase(organizationId: string, userId: string, purchaseId: string) {
+    const purchase = await prisma.purchase.findFirst({
+      where: { id: purchaseId, organizationId },
+      include: { supplier: true },
+    });
+
+    if (!purchase) {
+      throw new AppError('Purchase record not found.', 404);
+    }
+
+    if (purchase.status !== 'DRAFT') {
+      throw new AppError(`Only DRAFT purchase orders can be submitted. Current status: ${purchase.status}.`, 400);
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.purchase.update({
+        where: { id: purchase.id },
+        data: { status: 'SUBMITTED' as any },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SUBMIT_PURCHASE_ORDER',
+          entity: 'Purchase',
+          entityId: purchase.id,
+          metadata: { invoiceNumber: purchase.invoiceNumber, supplierName: purchase.supplier.name },
+        },
+      });
+
+      return updated;
+    });
+  }
+
+  /**
+   * Milestone 4: Partial Goods Receiving
+   * Receives actual quantities per line item, prevents over-receiving, updates WAC,
+   * writes immutable StockMovements, and transitions PO to PARTIALLY_RECEIVED or COMPLETED.
+   */
+  static async receivePurchasePartial(
+    organizationId: string,
+    userId: string,
+    purchaseId: string,
+    receivedLines: Array<{
+      purchaseItemId: string;
+      receivedQty: number;
+      batchNumber?: string;
+      expiryDate?: string;
+      purchasePrice?: number;
+      sellingPrice?: number;
+    }>
+  ) {
+    if (!Array.isArray(receivedLines) || receivedLines.length === 0) {
+      throw new AppError('At least one line item with received quantity is required.', 400);
+    }
+
+    const purchase = await prisma.purchase.findFirst({
+      where: { id: purchaseId, organizationId },
+      include: { supplier: true, items: true },
+    });
+
+    if (!purchase) {
+      throw new AppError('Purchase record not found.', 404);
+    }
+
+    if (purchase.status === 'COMPLETED') {
+      throw new AppError('Purchase order has already been fully received.', 400);
+    }
+    if (purchase.status === 'CANCELLED') {
+      throw new AppError('Cannot receive a cancelled purchase order.', 400);
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      for (const line of receivedLines) {
+        const qty = Number(line.receivedQty);
+        if (!Number.isInteger(qty) || qty <= 0) {
+          throw new AppError('Received quantity must be a positive integer.', 400);
+        }
+
+        const item = purchase.items.find((i) => i.id === line.purchaseItemId);
+        if (!item) {
+          throw new AppError(`Purchase item '${line.purchaseItemId}' not found in this order.`, 404);
+        }
+
+        const alreadyReceived = Number((item as any).receivedQuantity ?? 0);
+        const remaining = item.quantity - alreadyReceived;
+        if (qty > remaining) {
+          throw new AppError(
+            `Cannot receive ${qty} units for batch '${item.batchNumber}'. Remaining expected: ${remaining}.`,
+            400
+          );
+        }
+
+        const targetBatchNumber = (line.batchNumber || item.batchNumber).trim().toUpperCase();
+        const targetExpiry = line.expiryDate ? new Date(line.expiryDate) : item.expiryDate;
+        const unitCost = line.purchasePrice !== undefined ? Number(line.purchasePrice) : Number(item.purchasePrice);
+        const unitSell = line.sellingPrice !== undefined ? Number(line.sellingPrice) : Number(item.sellingPrice);
+
+        let batch = await tx.batch.findUnique({
+          where: {
+            organizationId_medicineId_batchNumber: {
+              organizationId,
+              medicineId: item.medicineId,
+              batchNumber: targetBatchNumber,
+            },
+          },
+        });
+
+        if (batch) {
+          const weightedCost = calculateWeightedAverageCost(
+            batch.quantity,
+            Number(batch.purchasePrice),
+            qty,
+            unitCost
+          );
+          batch = await tx.batch.update({
+            where: { id: batch.id },
+            data: {
+              quantity: { increment: qty },
+              receivedQuantity: { increment: qty },
+              purchasePrice: weightedCost,
+              sellingPrice: unitSell,
+              supplierId: purchase.supplierId,
+              status: 'ACTIVE',
+            } as any,
+          });
+        } else {
+          batch = await tx.batch.create({
+            data: {
+              organizationId,
+              medicineId: item.medicineId,
+              batchNumber: targetBatchNumber,
+              expiryDate: targetExpiry,
+              receivedQuantity: qty,
+              quantity: qty,
+              purchasePrice: unitCost,
+              sellingPrice: unitSell,
+              supplierId: purchase.supplierId,
+              status: 'ACTIVE',
+            } as any,
+          });
+        }
+
+        await tx.purchaseItem.update({
+          where: { id: item.id },
+          data: {
+            batchId: batch.id,
+            receivedQuantity: { increment: qty },
+          } as any,
+        });
+
+        await tx.stockMovement.create({
+          data: {
+            organizationId,
+            medicineId: item.medicineId,
+            batchId: batch.id,
+            type: 'PURCHASE',
+            quantity: qty,
+            referenceType: 'PURCHASE_PARTIAL_RECEIVE',
+            referenceId: purchase.id,
+            reason: `Partial receipt for PO ${purchase.invoiceNumber} from ${purchase.supplier.name}`,
+            userId,
+          },
+        });
+      }
+
+      const refreshedItems = await tx.purchaseItem.findMany({ where: { purchaseId: purchase.id } });
+      const allReceived = refreshedItems.every(
+        (ri) => Number((ri as any).receivedQuantity ?? 0) >= ri.quantity
+      );
+      const nextStatus = allReceived ? 'COMPLETED' : 'PARTIALLY_RECEIVED';
+
+      const updatedPurchase = await tx.purchase.update({
+        where: { id: purchase.id },
+        data: { status: nextStatus as any },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: allReceived ? 'RECEIVE_PURCHASE_COMPLETE' : 'RECEIVE_PURCHASE_PARTIAL',
+          entity: 'Purchase',
+          entityId: purchase.id,
+          metadata: {
+            invoiceNumber: purchase.invoiceNumber,
+            nextStatus,
+            linesReceived: receivedLines.length,
+          },
+        },
+      });
+
+      return { purchase: updatedPurchase, items: refreshedItems };
+    });
+
+    return result;
+  }
+
+  /**
+   * Milestone 4: Record Supplier Payment against a Purchase Order
+   */
+  static async recordSupplierPayment(
+    organizationId: string,
+    userId: string,
+    purchaseId: string,
+    input: { amount: number; paymentMethod?: string; reference?: string; notes?: string }
+  ) {
+    const amount = Number(input.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new AppError('Payment amount must be greater than 0.', 400);
+    }
+
+    const method = (input.paymentMethod || 'CASH').toUpperCase();
+    if (!['CASH', 'CARD', 'DIGITAL'].includes(method)) {
+      throw new AppError('Payment method must be CASH, CARD, or DIGITAL.', 400);
+    }
+
+    const purchase = await prisma.purchase.findFirst({
+      where: { id: purchaseId, organizationId },
+      include: { supplier: true },
+    });
+
+    if (!purchase) {
+      throw new AppError('Purchase record not found.', 404);
+    }
+    if (purchase.status === 'CANCELLED') {
+      throw new AppError('Cannot record payment for a cancelled purchase order.', 400);
+    }
+
+    const totalAmount = Number(purchase.total);
+    const currentPaid = Number((purchase as any).paidAmount ?? 0);
+    const remaining = Math.round((totalAmount - currentPaid) * 100) / 100;
+
+    if (amount > remaining + 0.001) {
+      throw new AppError(
+        `Payment amount (${amount}) exceeds remaining balance (${remaining}).`,
+        400
+      );
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const payment = await (tx as any).supplierPayment.create({
+        data: {
+          organizationId,
+          supplierId: purchase.supplierId,
+          purchaseId: purchase.id,
+          amount,
+          paymentMethod: method,
+          reference: input.reference?.trim() || null,
+          notes: input.notes?.trim() || null,
+          paidById: userId,
+        },
+      });
+
+      const updatedPurchase = await tx.purchase.update({
+        where: { id: purchase.id },
+        data: { paidAmount: { increment: amount } } as any,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SUPPLIER_PAYMENT_RECORDED',
+          entity: 'SupplierPayment',
+          entityId: payment.id,
+          metadata: {
+            purchaseId: purchase.id,
+            invoiceNumber: purchase.invoiceNumber,
+            supplierName: purchase.supplier.name,
+            amount,
+            paymentMethod: method,
+          },
+        },
+      });
+
+      return { payment, purchase: updatedPurchase };
+    });
   }
 }

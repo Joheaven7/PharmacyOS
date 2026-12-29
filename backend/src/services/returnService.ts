@@ -1,7 +1,7 @@
 import { ReturnCondition, StockMovementType } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { AppError } from '../middleware/errorHandler';
-import { ProcessSaleReturnInput, DeclareDamageInput, DisposeExpiredInput } from '../validators/returnsValidators';
+import { ProcessSaleReturnInput, DeclareDamageInput, DisposeExpiredInput, SupplierReturnInput } from '../validators/returnsValidators';
 import { logger } from '../utils/logger';
 import { prisma } from '../lib/prisma';
 
@@ -323,5 +323,76 @@ export class ReturnService {
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  static async processSupplierReturn(
+    organizationId: string,
+    userId: string,
+    input: SupplierReturnInput
+  ) {
+    const supplier = await prisma.supplier.findFirst({
+      where: { id: input.supplierId, organizationId },
+    });
+    if (!supplier) {
+      throw new AppError('Supplier not found in this organization.', 404);
+    }
+
+    const batch = await prisma.batch.findFirst({
+      where: { id: input.batchId, organizationId, medicineId: input.medicineId },
+    });
+    if (!batch) {
+      throw new AppError('Target batch not found.', 404);
+    }
+
+    if (batch.quantity < input.quantity) {
+      throw new AppError(
+        `Cannot return ${input.quantity} units to supplier. Available in batch: ${batch.quantity}.`,
+        400
+      );
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedBatch = await tx.batch.update({
+        where: { id: batch.id },
+        data: { quantity: { decrement: input.quantity } },
+      });
+
+      const movement = await tx.stockMovement.create({
+        data: {
+          organizationId,
+          medicineId: input.medicineId,
+          batchId: batch.id,
+          type: 'ADJUSTMENT_OUT',
+          quantity: -input.quantity,
+          referenceType: 'SUPPLIER_RETURN',
+          referenceId: supplier.id,
+          reason: `Returned to supplier ${supplier.name}: ${input.reason}`,
+          userId,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          userId,
+          action: 'SUPPLIER_RETURN_PROCESSED',
+          entity: 'Batch',
+          entityId: batch.id,
+          metadata: {
+            supplierId: supplier.id,
+            supplierName: supplier.name,
+            batchNumber: batch.batchNumber,
+            quantity: input.quantity,
+            unitCost: Number(batch.purchasePrice),
+            reason: input.reason,
+          },
+        },
+      });
+
+      return { batch: updatedBatch, movement, supplier: { id: supplier.id, name: supplier.name } };
+    });
+
+    logger.info(`Supplier return processed: ${input.quantity} units from Batch ${batch.batchNumber} to ${supplier.name}`);
+    return result;
   }
 }

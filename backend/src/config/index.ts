@@ -22,11 +22,17 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
+const isProduction = process.env.NODE_ENV === 'production';
+if (isProduction && !process.env.CORS_ORIGIN) {
+  console.error('[FATAL] CORS_ORIGIN environment variable must be set in production.');
+  process.exit(1);
+}
+
 export const config = {
   env: process.env.NODE_ENV || 'development',
   port: parseInt(process.env.PORT || '5000', 10),
   databaseUrl: process.env.DATABASE_URL,
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
   sessionSecret,
-  isProduction: process.env.NODE_ENV === 'production',
+  isProduction,
 };

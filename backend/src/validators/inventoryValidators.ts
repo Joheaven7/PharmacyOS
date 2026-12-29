@@ -4,6 +4,7 @@ export interface ReceiveStockInput {
   medicineId: string;
   batchNumber: string;
   expiryDate: string; // ISO String (e.g. "2027-08-31")
+  manufacturingDate?: string;
   quantity: number;
   purchasePrice: number;
   sellingPrice: number;
@@ -18,9 +19,27 @@ export interface AdjustStockInput {
   reason: string;
 }
 
+export interface BatchStatusActionInput {
+  reason: string;
+}
+
+export interface PhysicalCountInput {
+  countedQuantity: number;
+  reason?: string;
+}
+
 export class InventoryValidators {
   static validateReceiveStock(body: Record<string, unknown>): ReceiveStockInput {
-    const { medicineId, batchNumber, expiryDate, quantity, purchasePrice, sellingPrice, supplierId } = body;
+    const {
+      medicineId,
+      batchNumber,
+      expiryDate,
+      manufacturingDate,
+      quantity,
+      purchasePrice,
+      sellingPrice,
+      supplierId,
+    } = body;
 
     if (!medicineId || typeof medicineId !== 'string') {
       throw new AppError('Medicine ID is required.', 400);
@@ -42,6 +61,18 @@ export class InventoryValidators {
       throw new AppError('Cannot receive stock with an expired expiry date.', 400);
     }
 
+    let mfgDateIso: string | undefined;
+    if (manufacturingDate && typeof manufacturingDate === 'string' && manufacturingDate.trim().length > 0) {
+      const mfgDate = new Date(manufacturingDate);
+      if (isNaN(mfgDate.getTime())) {
+        throw new AppError('Invalid manufacturing date format. Use ISO YYYY-MM-DD.', 400);
+      }
+      if (mfgDate >= expDate) {
+        throw new AppError('Manufacturing date must be earlier than expiry date.', 400);
+      }
+      mfgDateIso = mfgDate.toISOString();
+    }
+
     const qty = Number(quantity);
     if (isNaN(qty) || qty <= 0 || !Number.isInteger(qty)) {
       throw new AppError('Quantity must be a positive integer greater than 0.', 400);
@@ -61,6 +92,7 @@ export class InventoryValidators {
       medicineId: medicineId.trim(),
       batchNumber: batchNumber.trim().toUpperCase(),
       expiryDate: expDate.toISOString(),
+      manufacturingDate: mfgDateIso,
       quantity: qty,
       purchasePrice: pPrice,
       sellingPrice: sPrice,
@@ -97,6 +129,28 @@ export class InventoryValidators {
       direction,
       quantity: qty,
       reason: reason.trim(),
+    };
+  }
+
+  static validateBatchStatusAction(body: Record<string, unknown>): BatchStatusActionInput {
+    const { reason } = body;
+    if (!reason || typeof reason !== 'string' || reason.trim().length === 0) {
+      throw new AppError('A reason is required for this batch status action.', 400);
+    }
+    return { reason: reason.trim() };
+  }
+
+  static validatePhysicalCount(body: Record<string, unknown>): PhysicalCountInput {
+    const { countedQuantity, reason } = body;
+    const qty = Number(countedQuantity);
+    if (isNaN(qty) || qty < 0 || !Number.isInteger(qty)) {
+      throw new AppError('Counted quantity must be a non-negative integer.', 400);
+    }
+    return {
+      countedQuantity: qty,
+      reason: reason && typeof reason === 'string' && reason.trim().length > 0
+        ? reason.trim()
+        : 'Physical stock count reconciliation',
     };
   }
 }

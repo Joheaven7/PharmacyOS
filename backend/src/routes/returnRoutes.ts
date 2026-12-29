@@ -12,5 +12,6 @@ router.post('/', requirePermission('sales.return'), ReturnController.processRetu
 router.get('/', requirePermission('sales.view'), ReturnController.listReturns);
 router.post('/damage', requirePermission('inventory.adjust'), ReturnController.declareDamage);
 router.post('/dispose-expired', requirePermission('inventory.adjust'), ReturnController.disposeExpired);
+router.post('/supplier-return', requirePermission('inventory.adjust'), ReturnController.supplierReturn);
 
 export default router;

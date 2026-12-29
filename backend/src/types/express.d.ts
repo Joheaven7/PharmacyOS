@@ -1,3 +1,5 @@
+export type PlatformRoleType = 'NONE' | 'PLATFORM_SUPER_ADMIN' | 'PLATFORM_SUPPORT';
+
 export interface RequestUser {
   id: string;
   organizationId: string;
@@ -5,6 +7,7 @@ export interface RequestUser {
   fullName: string;
   roles: string[];
   permissions: string[];
+  platformRole?: PlatformRoleType;
 }
 
 export interface RequestContext {
@@ -12,6 +15,7 @@ export interface RequestContext {
   organizationId?: string;
   roles: string[];
   permissions: string[];
+  platformRole?: PlatformRoleType;
   user?: RequestUser;
   requestId: string;
 }
